@@ -613,4 +613,3 @@ func (s *Service) auditAction(ctx context.Context, tenantID uuid.UUID, actorUser
 		)
 	}
 }
-

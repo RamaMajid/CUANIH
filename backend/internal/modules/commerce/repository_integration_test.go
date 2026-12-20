@@ -96,4 +96,3 @@ func TestPostgresRepository_CrossTenantForeignKeysAndCRUD(t *testing.T) {
 		t.Fatalf("expected 0 sales in Tenant B, got total=%d len=%d err=%v", pageB.Total, len(pageB.Items), err)
 	}
 }
-

@@ -361,4 +361,3 @@ func (h *Handler) writeDomainError(w http.ResponseWriter, r *http.Request, err e
 		httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to process commerce request")
 	}
 }
-

@@ -91,4 +91,3 @@ func TestCORSMiddleware(t *testing.T) {
 		})
 	}
 }
-
