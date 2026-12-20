@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import {
@@ -15,8 +15,10 @@ import {
   listFinanceAccounts,
   listFinanceCategories,
   listFinanceTransactions,
+  reverseFinanceTransaction,
   TenantContextResponse,
 } from "@/lib/api-client";
+import { downloadCsvFile } from "@/lib/csv-export";
 
 interface FinanceSectionProps {
   tenant: TenantContextResponse;
@@ -48,6 +50,13 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
   const [txDirection, setTxDirection] = useState<"income" | "expense">("income");
   const [txAmount, setTxAmount] = useState("");
   const [txDesc, setTxDesc] = useState("");
+
+  // Transaction search, filter & pagination
+  const [txSearch, setTxSearch] = useState("");
+  const [txDirFilter, setTxDirFilter] = useState<"all" | "income" | "expense">("all");
+  const [txPage, setTxPage] = useState(1);
+  const [reversingId, setReversingId] = useState<string | null>(null);
+  const TX_PAGE_SIZE = 10;
 
   const loadFinance = useCallback(async () => {
     setLoading(true);
@@ -160,6 +169,42 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
     });
     await loadFinance();
   }
+
+  async function handleReverseTx(tx: FinanceTransaction) {
+    setFeedback(null);
+    setReversingId(tx.id);
+    const res = await reverseFinanceTransaction(tenant.tenant_id, tx.id, "Reversed in dashboard");
+    setReversingId(null);
+    if (!res.ok) {
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+    setFeedback({
+      kind: "success",
+      text: `Created offsetting ${res.data.direction} reversal entry for ${res.data.amount} ${res.data.currency_code}.`,
+    });
+    await loadFinance();
+  }
+
+  const filteredTransactions = useMemo(() => {
+    const q = txSearch.trim().toLowerCase();
+    return transactions.filter((t) => {
+      if (txDirFilter !== "all" && t.direction !== txDirFilter) return false;
+      if (!q) return true;
+      return (
+        (t.description || "").toLowerCase().includes(q) ||
+        t.occurred_at.toLowerCase().includes(q) ||
+        t.amount.toLowerCase().includes(q)
+      );
+    });
+  }, [transactions, txSearch, txDirFilter]);
+
+  const totalTxPages = Math.max(1, Math.ceil(filteredTransactions.length / TX_PAGE_SIZE));
+  const safeTxPage = Math.min(txPage, totalTxPages);
+  const pagedTransactions = filteredTransactions.slice(
+    (safeTxPage - 1) * TX_PAGE_SIZE,
+    safeTxPage * TX_PAGE_SIZE,
+  );
 
   const matchingCategories = categories.filter((c) => c.category_type === txDirection);
 
@@ -320,41 +365,149 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
         <article className="card card-dense cascade-reveal reveal-4">
           <div className="card-header">
             <h3>Financial Transactions</h3>
-            <span className="status-pill status-active">ACTUAL: {transactions.length} entries</span>
-          </div>
-          {transactions.length === 0 ? (
-            <div className="empty-state">No financial transactions recorded yet.</div>
-          ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Date (UTC)</th>
-                    <th>Direction</th>
-                    <th>Description</th>
-                    <th className="num">Amount ({tenant.currency})</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {transactions.map((t) => (
-                    <tr key={t.id}>
-                      <td className="mono">{t.occurred_at.slice(0, 10)}</td>
-                      <td>
-                        <span
-                          className={
-                            t.direction === "income" ? "status-pill status-active" : "status-pill status-danger"
-                          }
-                        >
-                          {t.direction === "income" ? "+ INCOME" : "- EXPENSE"}
-                        </span>
-                      </td>
-                      <td>{t.description || "Manual entry"}</td>
-                      <td className="num">{t.amount}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="action-row">
+              <span className="status-pill status-active">ACTUAL: {filteredTransactions.length} entries</span>
+              {transactions.length > 0 ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() =>
+                    downloadCsvFile(
+                      `cuanih-transactions-${startDate}-to-${endDate}.csv`,
+                      ["Date (UTC)", "Direction", "Description", `Amount (${tenant.currency})`, "Source"],
+                      filteredTransactions.map((t) => [
+                        t.occurred_at.slice(0, 10),
+                        t.direction,
+                        t.description || "Manual entry",
+                        t.amount,
+                        t.source_type,
+                      ]),
+                    )
+                  }
+                >
+                  Export CSV
+                </button>
+              ) : null}
             </div>
+          </div>
+
+          {transactions.length > 0 ? (
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="tx-search">Search Transactions</label>
+                <input
+                  id="tx-search"
+                  type="search"
+                  value={txSearch}
+                  onChange={(e) => {
+                    setTxSearch(e.target.value);
+                    setTxPage(1);
+                  }}
+                  placeholder="Filter by description, date, or amount..."
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="tx-dir-filter">Direction</label>
+                <select
+                  id="tx-dir-filter"
+                  value={txDirFilter}
+                  onChange={(e) => {
+                    setTxDirFilter(e.target.value as "all" | "income" | "expense");
+                    setTxPage(1);
+                  }}
+                >
+                  <option value="all">All directions</option>
+                  <option value="income">Income (+)</option>
+                  <option value="expense">Expense (-)</option>
+                </select>
+              </div>
+            </div>
+          ) : null}
+
+          {filteredTransactions.length === 0 ? (
+            <div className="empty-state">
+              {transactions.length === 0
+                ? "No financial transactions recorded yet."
+                : "No transactions match your search filter."}
+            </div>
+          ) : (
+            <>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Date (UTC)</th>
+                      <th>Direction</th>
+                      <th>Description</th>
+                      <th className="num">Amount ({tenant.currency})</th>
+                      {canWrite ? <th>Action</th> : null}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedTransactions.map((t) => {
+                      const isReversal = (t.description || "").startsWith("Reversal:");
+                      return (
+                        <tr key={t.id}>
+                          <td className="mono">{t.occurred_at.slice(0, 10)}</td>
+                          <td>
+                            <span
+                              className={
+                                t.direction === "income" ? "status-pill status-active" : "status-pill status-danger"
+                              }
+                            >
+                              {t.direction === "income" ? "+ INCOME" : "- EXPENSE"}
+                            </span>
+                          </td>
+                          <td>{t.description || "Manual entry"}</td>
+                          <td className="num">{t.amount}</td>
+                          {canWrite ? (
+                            <td>
+                              {isReversal ? (
+                                <span className="kpi-meta">Reversal entry</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  disabled={reversingId === t.id}
+                                  onClick={() => void handleReverseTx(t)}
+                                >
+                                  {reversingId === t.id ? "Reversing..." : "Reverse"}
+                                </button>
+                              )}
+                            </td>
+                          ) : null}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {totalTxPages > 1 ? (
+                <div className="card-header">
+                  <span className="kpi-meta">
+                    Page {safeTxPage} of {totalTxPages}
+                  </span>
+                  <div className="action-row">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={safeTxPage <= 1}
+                      onClick={() => setTxPage((pg) => Math.max(1, pg - 1))}
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={safeTxPage >= totalTxPages}
+                      onClick={() => setTxPage((pg) => Math.min(totalTxPages, pg + 1))}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </>
           )}
         </article>
 

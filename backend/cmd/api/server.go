@@ -119,6 +119,13 @@ func NewHandler(deps ServerDeps) http.Handler {
 
 	mux.Handle("GET /api/v1/me", requireAuth(http.HandlerFunc(idHandler.HandleMe)))
 	mux.Handle("GET /api/v1/tenants/{tenant_id}/context", requireAuth(requireTenantRead(http.HandlerFunc(idHandler.HandleTenantContext))))
+	if mgmtRepo, ok := deps.Identity.(identity.ManagementRepository); ok {
+		mgmtHandler := identity.NewManagementHandler(mgmtRepo, deps.Auditor, logger)
+		mux.Handle("POST /api/v1/tenants", limitHeavy(requireAuth(http.HandlerFunc(mgmtHandler.HandleCreateTenant))))
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/members", requireAuth(requireTenantManage(http.HandlerFunc(mgmtHandler.HandleListMembers))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/members", limitHeavy(requireAuth(requireTenantManage(http.HandlerFunc(mgmtHandler.HandleAddMember)))))
+		mux.Handle("PATCH /api/v1/tenants/{tenant_id}/members/{member_user_id}", requireAuth(requireTenantManage(http.HandlerFunc(mgmtHandler.HandleUpdateMember))))
+	}
 
 	if deps.Commerce != nil {
 		commerceSvc := commerce.NewService(deps.Commerce, deps.Auditor, logger)
@@ -144,6 +151,13 @@ func NewHandler(deps ServerDeps) http.Handler {
 
 		mux.Handle("GET /api/v1/tenants/{tenant_id}/stock-movements", requireAuth(requireTenantRead(http.HandlerFunc(commerceHandler.HandleListStockMovements))))
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/stock-movements", requireAuth(requireCommerceWrite(http.HandlerFunc(commerceHandler.HandleCreateStockMovement))))
+
+		if mutRepo, ok := deps.Commerce.(commerce.MutationRepository); ok {
+			mutHandler := commerce.NewMutationHandler(mutRepo, deps.Auditor, logger)
+			mux.Handle("PATCH /api/v1/tenants/{tenant_id}/products/{product_id}", requireAuth(requireCommerceWrite(http.HandlerFunc(mutHandler.HandleUpdateProduct))))
+			mux.Handle("PATCH /api/v1/tenants/{tenant_id}/customers/{customer_id}", requireAuth(requireCommerceWrite(http.HandlerFunc(mutHandler.HandleUpdateCustomer))))
+			mux.Handle("PATCH /api/v1/tenants/{tenant_id}/suppliers/{supplier_id}", requireAuth(requireCommerceWrite(http.HandlerFunc(mutHandler.HandleUpdateSupplier))))
+		}
 	}
 
 	if deps.Finance != nil {
@@ -160,6 +174,12 @@ func NewHandler(deps ServerDeps) http.Handler {
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/finance/transactions", requireAuth(requireFinanceWrite(http.HandlerFunc(financeHandler.HandleCreateTransaction))))
 
 		mux.Handle("GET /api/v1/tenants/{tenant_id}/finance/cashflow-summary", requireAuth(requireTenantRead(http.HandlerFunc(financeHandler.HandleCashFlowSummary))))
+
+		if finMutRepo, ok := deps.Finance.(finance.MutationRepository); ok {
+			finMutHandler := finance.NewMutationHandler(finMutRepo, deps.Auditor, logger)
+			mux.Handle("PATCH /api/v1/tenants/{tenant_id}/finance/accounts/{account_id}", requireAuth(requireFinanceWrite(http.HandlerFunc(finMutHandler.HandleUpdateAccount))))
+			mux.Handle("POST /api/v1/tenants/{tenant_id}/finance/transactions/{transaction_id}/reverse", requireAuth(requireFinanceWrite(http.HandlerFunc(finMutHandler.HandleReverseTransaction))))
+		}
 	}
 
 	if deps.DataEng != nil {
@@ -203,6 +223,8 @@ func NewHandler(deps ServerDeps) http.Handler {
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/scenario-compare", limitHeavy(requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("scenario_compare", "/api/v1/decisions/scenario-compare")))))
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/optimize-restock", limitHeavy(requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("optimize_restock", "/api/v1/decisions/optimize-restock")))))
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/drift-evaluate", limitHeavy(requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("drift_evaluate", "/api/v1/modelops/drift/evaluate")))))
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/intelligence/model-versions", requireAuth(requireAnalyticsRead(http.HandlerFunc(mlHandler.HandleListModelVersions))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/model-versions/{version_id}/rollback", limitHeavy(requireAuth(requireTenantManage(http.HandlerFunc(mlHandler.HandleRollbackModelVersion)))))
 	}
 
 	// Outer middleware order: RequestID -> Recovery -> SecurityHeaders -> Metrics -> Logging -> RateLimit -> CORS -> Router.
