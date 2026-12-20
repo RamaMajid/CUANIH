@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/commerce"
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/dataeng"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/finance"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/identity"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/audit"
@@ -64,6 +65,7 @@ func run(logger *slog.Logger) error {
 		Identity:       identity.NewPostgresRepository(pool),
 		Commerce:       commerce.NewPostgresRepository(pool),
 		Finance:        finance.NewPostgresRepository(pool),
+		DataEng:        dataeng.NewPostgresRepository(pool),
 		Auditor:        audit.NewPostgresWriter(pool),
 		AllowedOrigins: cfg.AllowedOrigins,
 	})
