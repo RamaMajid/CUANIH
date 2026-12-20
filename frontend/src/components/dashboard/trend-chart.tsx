@@ -23,10 +23,10 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
     );
   }
 
-  const width = 680;
-  const height = 236;
-  const padLeft = 84;
-  const padRight = 24;
+  const width = 540;
+  const height = 220;
+  const padLeft = 90;
+  const padRight = 22;
   const padTop = 22;
   const padBottom = 38;
   const plotW = width - padLeft - padRight;
@@ -115,11 +115,12 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
               />
               <text
                 x={padLeft - 10}
-                y={y + 4}
+                y={y + 5}
                 textAnchor="end"
                 fill="var(--text-primary)"
-                fillOpacity="0.82"
-                fontSize="13"
+                fillOpacity="0.9"
+                fontSize="14"
+                fontWeight="500"
                 fontFamily="var(--font-data)"
               >
                 {val.toLocaleString("en-US", { maximumFractionDigits: 1 })}
@@ -186,8 +187,9 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
           x={padLeft}
           y={height - 10}
           fill="var(--text-primary)"
-          fillOpacity="0.82"
-          fontSize="13"
+          fillOpacity="0.9"
+          fontSize="14"
+          fontWeight="500"
           fontFamily="var(--font-data)"
         >
           {firstLabel}
@@ -198,8 +200,9 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
             y={height - 10}
             textAnchor="middle"
             fill="var(--text-primary)"
-            fillOpacity="0.82"
-            fontSize="13"
+            fillOpacity="0.9"
+            fontSize="14"
+            fontWeight="500"
             fontFamily="var(--font-data)"
           >
             {midLabel}
@@ -211,8 +214,9 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
             y={height - 10}
             textAnchor="end"
             fill="var(--text-primary)"
-            fillOpacity="0.82"
-            fontSize="13"
+            fillOpacity="0.9"
+            fontSize="14"
+            fontWeight="500"
             fontFamily="var(--font-data)"
           >
             {lastLabel}

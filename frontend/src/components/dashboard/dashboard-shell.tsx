@@ -2,8 +2,10 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import { PasswordField } from "@/components/ui/password-field";
+import { ScrambleText } from "@/components/ui/scramble-text";
 import {
   fetchCoreMe,
   fetchCoreTenantContext,
@@ -42,6 +44,19 @@ function defaultDateRange(): { start: string; end: string } {
   return { start: `${year}-${month}-01`, end: `${year}-${month}-${day}` };
 }
 
+function deriveInitials(name?: string | null, email?: string | null): string {
+  const source = (name ?? "").trim();
+  if (source.length > 0) {
+    const parts = source.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    }
+    return source.slice(0, 2).toUpperCase();
+  }
+  const mail = (email ?? "CU").trim();
+  return mail.slice(0, 2).toUpperCase();
+}
+
 export function DashboardShell() {
   const { data: session, isPending: sessionLoading } = authClient.useSession();
 
@@ -50,6 +65,7 @@ export function DashboardShell() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authFeedback, setAuthFeedback] = useState<{ kind: "error" | "success"; text: string } | null>(null);
 
@@ -59,6 +75,9 @@ export function DashboardShell() {
   const [tenantContext, setTenantContext] = useState<TenantContextResponse | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
   const initialDates = defaultDateRange();
   const [startDate, setStartDate] = useState(initialDates.start);
@@ -70,10 +89,45 @@ export function DashboardShell() {
     applyTheme(initial);
   }, []);
 
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+    function handleOutsideClick(event: MouseEvent) {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    function handleEscape(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        document.getElementById("account-menu-trigger")?.focus();
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [menuOpen]);
+
   function handleToggleTheme() {
     const next: ThemeMode = theme === "light" ? "dark" : "light";
     setTheme(next);
     applyTheme(next);
+  }
+
+  function switchAuthMode(next: AuthMode) {
+    if (next === authMode) {
+      return;
+    }
+    setAuthMode(next);
+    setName("");
+    setEmail("");
+    setPassword("");
+    setShowPassword(false);
+    setAuthFeedback(null);
   }
 
   const loadTenantWorkspace = useCallback(async (tenantId: string) => {
@@ -125,6 +179,7 @@ export function DashboardShell() {
       setMe(null);
       setTenantContext(null);
       setSelectedTenantId("");
+      setMenuOpen(false);
     }
   }, [session, loadIdentity]);
 
@@ -132,8 +187,7 @@ export function DashboardShell() {
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
       event.preventDefault();
       const next: AuthMode = authMode === "signin" ? "signup" : "signin";
-      setAuthMode(next);
-      setAuthFeedback(null);
+      switchAuthMode(next);
       document.getElementById(`auth-tab-${next}`)?.focus();
     }
   }
@@ -198,6 +252,7 @@ export function DashboardShell() {
         setAuthFeedback({ kind: "success", text: "Signed in successfully." });
       }
       setPassword("");
+      setShowPassword(false);
     } catch {
       setAuthFeedback({ kind: "error", text: "Unable to reach local authentication service." });
     } finally {
@@ -206,10 +261,15 @@ export function DashboardShell() {
   }
 
   async function handleSignOut() {
+    setMenuOpen(false);
     await authClient.signOut();
     setMe(null);
     setTenantContext(null);
     setSelectedTenantId("");
+    setEmail("");
+    setPassword("");
+    setName("");
+    setShowPassword(false);
     setAuthFeedback({ kind: "success", text: "Signed out cleanly." });
   }
 
@@ -217,6 +277,9 @@ export function DashboardShell() {
 
   // Minimal, distraction-free centered glass auth screen when signed out
   if (!session && !sessionLoading) {
+    const authHeadingText =
+      authMode === "signin" ? "Sign in to your workspace" : "Create your local account";
+
     return (
       <div className="auth-shell">
         <a href="#main-content" className="skip-link">
@@ -240,7 +303,7 @@ export function DashboardShell() {
               <Image src={logoSrc} alt="CUANIH logo" width={168} height={46} priority />
               <p className="auth-tagline">Business clarity, made human.</p>
               <h1 id="auth-heading" className="auth-title">
-                {authMode === "signin" ? "Sign in to your workspace" : "Create your local account"}
+                <ScrambleText text={authHeadingText} durationMs={420} />
               </h1>
             </div>
 
@@ -258,10 +321,7 @@ export function DashboardShell() {
                 aria-selected={authMode === "signin"}
                 aria-controls="auth-form-panel"
                 className={authMode === "signin" ? "tab active" : "tab"}
-                onClick={() => {
-                  setAuthMode("signin");
-                  setAuthFeedback(null);
-                }}
+                onClick={() => switchAuthMode("signin")}
               >
                 Sign In
               </button>
@@ -273,10 +333,7 @@ export function DashboardShell() {
                 aria-selected={authMode === "signup"}
                 aria-controls="auth-form-panel"
                 className={authMode === "signup" ? "tab active" : "tab"}
-                onClick={() => {
-                  setAuthMode("signup");
-                  setAuthFeedback(null);
-                }}
+                onClick={() => switchAuthMode("signup")}
               >
                 Create Account
               </button>
@@ -327,18 +384,15 @@ export function DashboardShell() {
                 />
               </div>
 
-              <div className="field">
-                <label htmlFor="dash-password">Password</label>
-                <input
-                  id="dash-password"
-                  type="password"
-                  autoComplete={authMode === "signup" ? "new-password" : "current-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
-                  required
-                />
-              </div>
+              <PasswordField
+                id="dash-password"
+                label="Password"
+                value={password}
+                onChange={setPassword}
+                visible={showPassword}
+                onToggleVisible={() => setShowPassword((prev) => !prev)}
+                autoComplete={authMode === "signup" ? "new-password" : "current-password"}
+              />
 
               <button type="submit" className="btn-primary" disabled={authSubmitting}>
                 {authSubmitting
@@ -361,60 +415,218 @@ export function DashboardShell() {
     );
   }
 
+  const userInitials = deriveInitials(session?.user.name, session?.user.email);
+
   return (
     <div className="shell">
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
 
-      <header className="topbar">
-        <div className="brand-lockup">
-          <Image src={logoSrc} alt="CUANIH logo" width={156} height={42} priority />
-          <span className="stage-tag">Business clarity, made human.</span>
+      {/* Sculpted 3-Zone Header: Logo Left | Center Navigation Dock | Profile & Settings Dropdown Right */}
+      <header className="topbar-sculpted">
+        <div className="topbar-brand-zone">
+          <Image src={logoSrc} alt="CUANIH logo" width={144} height={38} priority />
         </div>
 
-        <div className="topbar-controls">
-          {session && me && me.memberships.length > 0 ? (
-            <>
-              <label htmlFor="tenant-switcher" className="stage-tag">
-                Business:
-              </label>
-              <select
-                id="tenant-switcher"
-                className="tenant-select"
-                value={selectedTenantId}
-                onChange={(e) => {
-                  const nextId = e.target.value;
-                  setSelectedTenantId(nextId);
-                  void loadTenantWorkspace(nextId);
-                }}
+        <nav aria-label="Operational dashboard sections" className="topbar-nav-dock">
+          <div className="nav-dock-list" role="tablist" aria-label="Dashboard modules" onKeyDown={handleNavKeyDown}>
+            {NAV_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                id={`nav-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                tabIndex={activeTab === tab.id ? 0 : -1}
+                aria-selected={activeTab === tab.id}
+                aria-controls={`panel-${tab.id}`}
+                className={activeTab === tab.id ? "nav-dock-tab active" : "nav-dock-tab"}
+                onClick={() => setActiveTab(tab.id)}
               >
-                {me.memberships.map((m) => (
-                  <option key={m.tenant_id} value={m.tenant_id}>
-                    {m.tenant_name} ({m.role})
-                  </option>
-                ))}
-              </select>
-            </>
-          ) : null}
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </nav>
 
-          {tenantContext ? (
-            <span className="status-pill status-active">ROLE: {tenantContext.role.toUpperCase()}</span>
-          ) : null}
-
+        <div className="topbar-profile-zone" ref={menuContainerRef}>
           <button
+            id="account-menu-trigger"
             type="button"
-            className="btn-secondary"
-            onClick={handleToggleTheme}
-            aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+            className="profile-trigger-btn"
+            aria-label="Open workspace settings and profile menu"
+            aria-expanded={menuOpen}
+            aria-haspopup="true"
+            aria-controls="account-menu-popover"
+            onClick={() => setMenuOpen((prev) => !prev)}
           >
-            {theme === "light" ? "Dark Mode" : "Light Mode"}
+            <span className="profile-avatar-circle" aria-hidden="true">
+              {userInitials}
+            </span>
+            <span className="profile-trigger-icon" aria-hidden="true">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+            </span>
           </button>
 
-          {session ? (
-            <button type="button" className="btn-secondary" onClick={() => void handleSignOut()}>
-              Sign Out
-            </button>
+          {menuOpen ? (
+            <div
+              id="account-menu-popover"
+              className="account-popover"
+              role="region"
+              aria-label="Workspace settings and account profile"
+            >
+              <div className="account-popover-header">
+                <div className="account-popover-identity">
+                  <span className="profile-avatar-circle" aria-hidden="true">
+                    {userInitials}
+                  </span>
+                  <div className="account-popover-text">
+                    <span className="account-popover-name">
+                      {session?.user.name || "CUANIH Operator"}
+                    </span>
+                    <span className="account-popover-email mono">{session?.user.email}</span>
+                  </div>
+                </div>
+                {tenantContext ? (
+                  <span className="status-pill status-active">{tenantContext.role.toUpperCase()}</span>
+                ) : null}
+              </div>
+
+              {session && me && me.memberships.length > 0 ? (
+                <div className="account-popover-section">
+                  <label htmlFor="tenant-switcher" className="popover-section-label">
+                    Active Business
+                  </label>
+                  <select
+                    id="tenant-switcher"
+                    className="tenant-select"
+                    value={selectedTenantId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedTenantId(nextId);
+                      void loadTenantWorkspace(nextId);
+                    }}
+                  >
+                    {me.memberships.map((m) => (
+                      <option key={m.tenant_id} value={m.tenant_id}>
+                        {m.tenant_name} ({m.role})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
+              <div className="account-popover-menu">
+                <button
+                  type="button"
+                  className="popover-menu-item"
+                  onClick={handleToggleTheme}
+                  aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+                >
+                  <span className="popover-menu-item-left">
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      {theme === "light" ? (
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                      ) : (
+                        <>
+                          <circle cx="12" cy="12" r="5" />
+                          <line x1="12" y1="1" x2="12" y2="3" />
+                          <line x1="12" y1="21" x2="12" y2="23" />
+                          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                          <line x1="1" y1="12" x2="3" y2="12" />
+                          <line x1="21" y1="12" x2="23" y2="12" />
+                          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+                        </>
+                      )}
+                    </svg>
+                    <span>Appearance</span>
+                  </span>
+                  <span className="popover-menu-item-meta">
+                    {theme === "light" ? "Dark Mode" : "Light Mode"}
+                  </span>
+                </button>
+
+                <Link
+                  href="/auth-check"
+                  className="popover-menu-item"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <span className="popover-menu-item-left">
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    </svg>
+                    <span>Session &amp; Auth Check</span>
+                  </span>
+                  <span className="popover-menu-item-meta" aria-hidden="true">
+                    &rarr;
+                  </span>
+                </Link>
+
+                {session ? (
+                  <>
+                    <div className="popover-menu-divider" role="separator" />
+                    <button
+                      type="button"
+                      className="popover-menu-item popover-menu-item-danger"
+                      onClick={() => void handleSignOut()}
+                    >
+                      <span className="popover-menu-item-left">
+                        <svg
+                          width="17"
+                          height="17"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                          <polyline points="16 17 21 12 16 7" />
+                          <line x1="21" y1="12" x2="9" y2="12" />
+                        </svg>
+                        <span>Sign Out</span>
+                      </span>
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            </div>
           ) : null}
         </div>
       </header>
@@ -431,30 +643,10 @@ export function DashboardShell() {
                 {tenantContext ? `${tenantContext.tenant_name} Operations Hub` : "CUANIH Operations Hub"}
               </h1>
               <p className="lead">
-                Tenant-scoped commerce, deterministic decimal cash flow, validated imports, human-approved
-                scenarios, and grounded local AI analysis.
+                Business clarity, made human. Track sales, cash flow, imports, forecasts, and local AI insights in
+                one workspace.
               </p>
             </section>
-
-            <nav aria-label="Operational dashboard sections" className="cascade-reveal reveal-1">
-              <div className="nav-bar" role="tablist" aria-label="Dashboard modules" onKeyDown={handleNavKeyDown}>
-                {NAV_TABS.map((tab) => (
-                  <button
-                    key={tab.id}
-                    id={`nav-tab-${tab.id}`}
-                    type="button"
-                    role="tab"
-                    tabIndex={activeTab === tab.id ? 0 : -1}
-                    aria-selected={activeTab === tab.id}
-                    aria-controls={`panel-${tab.id}`}
-                    className={activeTab === tab.id ? "nav-tab active" : "nav-tab"}
-                    onClick={() => setActiveTab(tab.id)}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-            </nav>
 
             {workspaceError ? (
               <p className="alert alert-danger" role="alert">
@@ -467,7 +659,7 @@ export function DashboardShell() {
                 Loading verified tenant permissions from Go Core API...
               </div>
             ) : !tenantContext ? (
-              <article className="card cascade-reveal reveal-2">
+              <article className="card cascade-reveal reveal-1">
                 <h2>No Active Tenant Membership Found</h2>
                 <p className="muted">
                   Signed in as <span className="mono">{session?.user.email}</span>, but no active tenant membership

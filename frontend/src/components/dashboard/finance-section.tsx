@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+import { AnimatedNumber } from "@/components/ui/animated-number";
 import {
   CashFlowSummaryResponse,
   createFinanceAccount,
@@ -21,14 +22,6 @@ interface FinanceSectionProps {
   tenant: TenantContextResponse;
   startDate: string;
   endDate: string;
-}
-
-function formatMoney(amount: string, currency: string): string {
-  const numeric = Number(amount);
-  if (!Number.isFinite(numeric)) {
-    return `${currency} ${amount}`;
-  }
-  return `${currency} ${numeric.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionProps) {
@@ -197,7 +190,14 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
                 {summary.reconciliation.balanced ? "RECONCILED" : "CHECK LEDGER"}
               </span>
             </div>
-            <div className="kpi-value">{formatMoney(summary.net_cash_flow, summary.currency_code)}</div>
+            <div className="kpi-value">
+              <AnimatedNumber
+                value={summary.net_cash_flow}
+                prefix={`${summary.currency_code} `}
+                decimals={2}
+                durationMs={640}
+              />
+            </div>
             <div className="kpi-meta">
               Period: <span className="mono">{startDate}</span> to <span className="mono">{endDate}</span>
             </div>
@@ -208,7 +208,14 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
               <span>Total Income</span>
               <span className="status-pill status-active">ACTUAL</span>
             </div>
-            <div className="kpi-value">{formatMoney(summary.total_income, summary.currency_code)}</div>
+            <div className="kpi-value">
+              <AnimatedNumber
+                value={summary.total_income}
+                prefix={`${summary.currency_code} `}
+                decimals={2}
+                durationMs={600}
+              />
+            </div>
             <div className="kpi-meta">Verified inflows in {summary.currency_code}</div>
           </div>
 
@@ -217,7 +224,14 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
               <span>Total Expense</span>
               <span className="status-pill status-active">ACTUAL</span>
             </div>
-            <div className="kpi-value">{formatMoney(summary.total_expense, summary.currency_code)}</div>
+            <div className="kpi-value">
+              <AnimatedNumber
+                value={summary.total_expense}
+                prefix={`${summary.currency_code} `}
+                decimals={2}
+                durationMs={600}
+              />
+            </div>
             <div className="kpi-meta">
               Transactions: <span className="mono">{summary.transaction_count}</span>
             </div>
@@ -229,9 +243,12 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
         <div className="card-header">
           <div>
             <h2 id="finance-heading">
-              Account Reconciliation ({startDate} to {endDate})
+              Account Balances &amp; Reconciliation ({startDate} to {endDate})
             </h2>
-            <p className="muted">Fixed-precision decimal balances reconciled in {tenant.currency}.</p>
+            <p className="muted">
+              Track your cash, bank, and e-wallet accounts in {tenant.currency}. CUANIH checks that each account&apos;s
+              starting balance plus income minus expenses matches its closing balance.
+            </p>
           </div>
           {summary ? (
             <span
@@ -239,10 +256,25 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
                 summary.reconciliation.balanced ? "status-pill status-active" : "status-pill status-danger"
               }
             >
-              {summary.reconciliation.balanced ? "ACTUAL: RECONCILED" : "UNRECONCILED"}
+              {summary.reconciliation.balanced ? "ACTUAL: BALANCED" : "NEEDS CHECK"}
             </span>
           ) : null}
         </div>
+
+        <details className="formula-disclosure">
+          <summary>How account reconciliation works</summary>
+          <div className="formula-body">
+            <span>
+              Each account starts from its opening balance plus earlier net activity, adds income recorded in this
+              period, and subtracts period expenses. When all accounts match your overall net cash flow with zero
+              discrepancy, your ledger is marked balanced.
+            </span>
+            <span className="formula-code">
+              closing_balance = opening_for_period + period_income - period_expense (exact NUMERIC(18,4) in{" "}
+              {tenant.currency})
+            </span>
+          </div>
+        </details>
 
         {loading ? (
           <div className="empty-state" role="status">
@@ -335,7 +367,10 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
               </span>
             </div>
             {!canWrite ? (
-              <div className="empty-state">Requires finance:write permission.</div>
+              <div className="empty-state">
+                Your current role (<span className="mono">{tenant.role}</span>) has view-only access to financial
+                records.
+              </div>
             ) : accounts.length === 0 || categories.length === 0 ? (
               <div className="empty-state">Create at least one account and one category below first.</div>
             ) : (

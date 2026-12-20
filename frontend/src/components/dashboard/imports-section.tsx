@@ -122,9 +122,27 @@ export function ImportsSection({ tenant }: ImportsSectionProps) {
       <div className="split-layout">
         <article className="card card-dense cascade-reveal reveal-0">
           <div className="card-header">
-            <h2 id="imports-heading">CSV Import History &amp; Diagnostics</h2>
-            <span className="status-pill status-info">IDEMPOTENT SHA-256</span>
+            <div>
+              <h2 id="imports-heading">CSV Import History &amp; Row Check</h2>
+              <p className="muted">
+                Upload spreadsheets of products or sales in bulk. CUANIH checks every row for mistakes and skips bad
+                rows without breaking your existing records.
+              </p>
+            </div>
+            <span className="status-pill status-info">DUPLICATE SAFE</span>
           </div>
+
+          <details className="formula-disclosure">
+            <summary>How duplicate protection &amp; row checks work</summary>
+            <div className="formula-body">
+              <span>
+                Each uploaded file receives a content fingerprint so re-uploading the same file will not create
+                duplicate entries. Rows with missing names or invalid prices are logged separately so you can review
+                and fix them cleanly.
+              </span>
+              <span className="formula-code">Idempotency: SHA-256 content hash + client request key</span>
+            </div>
+          </details>
 
           {loading ? (
             <div className="empty-state" role="status">
@@ -238,7 +256,10 @@ export function ImportsSection({ tenant }: ImportsSectionProps) {
           </div>
 
           {!canWrite ? (
-            <div className="empty-state">CSV imports require the commerce:write permission.</div>
+            <div className="empty-state">
+              Your current role (<span className="mono">{tenant.role}</span>) has view-only access here. Ask the
+              business owner if you need permission to upload CSV files.
+            </div>
           ) : (
             <form className="form-stack" onSubmit={handleImport} noValidate>
               <div className="form-row">
@@ -317,8 +338,14 @@ export function ImportsSection({ tenant }: ImportsSectionProps) {
 
       <article className="card card-dense cascade-reveal reveal-2">
         <div className="card-header">
-          <h3>Versioned Datasets ({datasets.length})</h3>
-          <span className="status-pill status-info">QUALITY GATED</span>
+          <div>
+            <h3>Saved Datasets ({datasets.length})</h3>
+            <p className="muted">
+              Verified data snapshots ready for forecasting and analytics. Demo uploads stay separated from real
+              business records.
+            </p>
+          </div>
+          <span className="status-pill status-info">QUALITY CHECKED</span>
         </div>
         {datasets.length === 0 ? (
           <div className="empty-state">No quality-gated datasets registered yet for this tenant.</div>

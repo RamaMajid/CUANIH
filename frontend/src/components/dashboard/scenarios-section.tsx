@@ -101,11 +101,11 @@ export function ScenariosSection({ tenant }: ScenariosSectionProps) {
   return (
     <section aria-labelledby="scenarios-heading" className="main-grid">
       <div className="provenance-strip cascade-reveal reveal-0" role="note">
-        <strong>Human Approval Gate:</strong>
-        <span className="status-pill status-info">ESTIMATE / FORECAST ONLY</span>
+        <strong>What-If Planning &amp; Owner Approval:</strong>
+        <span className="status-pill status-info">PLANNING ESTIMATE</span>
         <span>
-          Consequential actions (purchases, payments, stock adjustments) never execute autonomously and require
-          explicit owner approval.
+          Test pricing, cash-flow, or restock plans safely before spending money. Nothing runs automatically without
+          explicit business owner approval.
         </span>
       </div>
 
@@ -124,11 +124,26 @@ export function ScenariosSection({ tenant }: ScenariosSectionProps) {
       <div className="split-layout">
         <article className="card cascade-reveal reveal-1">
           <div className="card-header">
-            <h2 id="scenarios-heading">Decision Scenarios ({scenarios.length})</h2>
+            <div>
+              <h2 id="scenarios-heading">Decision Scenarios ({scenarios.length})</h2>
+              <p className="muted">
+                Compare business plans side by side and record whether the owner approves or rejects each option.
+              </p>
+            </div>
             <span className={canApprove ? "status-pill status-active" : "status-pill status-idle"}>
               {canApprove ? "OWNER APPROVAL ENABLED" : "REVIEW ONLY"}
             </span>
           </div>
+
+          <details className="formula-disclosure">
+            <summary>How feasibility &amp; owner approval work</summary>
+            <div className="formula-body">
+              <span>
+                A plan is marked Feasible when it stays within your stated budget, margin, or stock limits, and
+                Infeasible when a limit would be broken. Infeasible plans cannot be approved until adjusted.
+              </span>
+            </div>
+          </details>
 
           {loading ? (
             <div className="empty-state" role="status">
