@@ -62,19 +62,21 @@ func run(logger *slog.Logger) error {
 	}
 
 	handler := NewHandler(ServerDeps{
-		Logger:         logger,
-		DB:             pool,
-		Verifier:       verifier,
-		Identity:       identity.NewPostgresRepository(pool),
-		Commerce:       commerce.NewPostgresRepository(pool),
-		Finance:        finance.NewPostgresRepository(pool),
-		DataEng:        dataeng.NewPostgresRepository(pool),
-		Decisions:      decisions.NewPostgresRepository(pool),
-		Analyst:        analyst.NewPostgresRepository(pool),
-		AnalystLLM:     analyst.NewOllamaClient(cfg.OllamaBaseURL, cfg.OllamaModel),
-		MLBridge:       mlbridge.NewHTTPClient(cfg.MLEngineURL, 10*time.Second),
-		Auditor:        audit.NewPostgresWriter(pool),
-		AllowedOrigins: cfg.AllowedOrigins,
+		Logger:           logger,
+		DB:               pool,
+		Verifier:         verifier,
+		Identity:         identity.NewPostgresRepository(pool),
+		Commerce:         commerce.NewPostgresRepository(pool),
+		Finance:          finance.NewPostgresRepository(pool),
+		DataEng:          dataeng.NewPostgresRepository(pool),
+		Decisions:        decisions.NewPostgresRepository(pool),
+		Analyst:          analyst.NewPostgresRepository(pool),
+		AnalystLLM:       analyst.NewOllamaClient(cfg.OllamaBaseURL, cfg.OllamaModel),
+		MLBridge:         mlbridge.NewHTTPClient(cfg.MLEngineURL, 10*time.Second).WithInternalToken(cfg.MLEngineInternalToken),
+		Auditor:          audit.NewPostgresWriter(pool),
+		AllowedOrigins:   cfg.AllowedOrigins,
+		RateLimitGeneral: cfg.RateLimitGeneral,
+		RateLimitHeavy:   cfg.RateLimitHeavy,
 	})
 
 	srv := &http.Server{

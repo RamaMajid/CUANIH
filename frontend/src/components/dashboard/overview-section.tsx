@@ -156,7 +156,13 @@ export function OverviewSection({
   }, [tenant.tenant_id, startDate, endDate]);
 
   useEffect(() => {
-    void loadSnapshot();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadSnapshot();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadSnapshot]);
 
   const cashflowTrendPoints: ChartDataPoint[] = useMemo(() => {

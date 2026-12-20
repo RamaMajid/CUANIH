@@ -8,7 +8,7 @@
 
 # CUANIH Frontend
 
-Next.js 14 (App Router) + TypeScript web application for **CUANIH (Commerce, Unified Analytics & Intelligence Hub)**. Hosts Better Auth authentication (email/password + EdDSA `Ed25519` JWT & JWKS) and the Warm Glass Bento operational dashboard.
+Next.js 16 (App Router) + TypeScript web application for **CUANIH (Commerce, Unified Analytics & Intelligence Hub)**. Hosts Better Auth authentication (email/password + EdDSA `Ed25519` JWT & JWKS) and the Warm Glass Bento operational dashboard.
 
 ---
 

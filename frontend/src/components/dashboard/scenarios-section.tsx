@@ -48,7 +48,13 @@ export function ScenariosSection({ tenant }: ScenariosSectionProps) {
   }, [tenant.tenant_id]);
 
   useEffect(() => {
-    void loadScenarios();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadScenarios();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadScenarios]);
 
   async function handleCreate(e: FormEvent<HTMLFormElement>) {

@@ -73,7 +73,7 @@ Brand colors and semantic status colors are kept strictly separate so status ind
 
 | Component | Stack | Port (Local) | Responsibility |
 | :--- | :--- | :--- | :--- |
-| **Frontend** (`frontend/`) | Next.js 14, React 18, TypeScript, Better Auth | `3000` | Warm Glass Bento dashboard, Better Auth session & EdDSA JWKS issuer |
+| **Frontend** (`frontend/`) | Next.js 16, React 19, TypeScript, Better Auth | `3000` | Warm Glass Bento dashboard, Better Auth session & EdDSA JWKS issuer |
 | **Core Backend** (`backend/`) | Go 1.23, `pgx/v5`, `shopspring/decimal` | `8080` | Multi-tenant REST API, JWT/JWKS verification, RBAC, RLS transactions, deterministic finance, ML bridge |
 | **ML Engine** (`ml-engine/`) | Python 3.12+, FastAPI, Pydantic, `psycopg` | `8001` | Forecasting, anomaly screening, optimization, ModelOps registry & drift monitoring, AI analyst harness |
 | **Database** | PostgreSQL 16 (Docker Compose) | `55432` (host) / `5432` (container) | Transactional ledger, Better Auth tables, RLS policies, ModelOps registry |

@@ -178,6 +178,7 @@ class ModelOpsStore(Protocol):
     ) -> tuple[ModelVersionRecord, ModelVersionRecord]: ...
     def insert_prediction(self, rec: PredictionRecord) -> PredictionRecord: ...
     def get_prediction(self, tenant_id: str, prediction_id: str) -> PredictionRecord | None: ...
+    def list_versions(self, tenant_id: str) -> list[ModelVersionRecord]: ...
 
 
 class InMemoryModelOpsStore:
@@ -232,6 +233,14 @@ class InMemoryModelOpsStore:
         with self._lock:
             rec = self._versions.get(version_id)
             return rec if rec and rec.tenant_id == tenant_id else None
+
+    def list_versions(self, tenant_id: str) -> list[ModelVersionRecord]:
+        with self._lock:
+            return sorted(
+                [v for v in self._versions.values() if v.tenant_id == tenant_id],
+                key=lambda v: v.created_at_utc,
+                reverse=True,
+            )
 
     def promote_version_tx(
         self,
@@ -595,6 +604,43 @@ class PostgresModelOpsStore:
                 rec = rec.model_copy(update={"predicted_at_utc": row[0].astimezone(UTC).isoformat()})
         return rec
 
+    def list_versions(self, tenant_id: str) -> list[ModelVersionRecord]:
+        with self._connect() as conn, conn.cursor() as cur:
+            self._bind_tenant(cur, tenant_id)
+            cur.execute(
+                """
+                SELECT id::text, tenant_id::text, model_id::text, experiment_id::text, version,
+                       lifecycle_status, dataset_ref, evaluation_summary, promotion_policy_passed,
+                       promoted_by, promoted_at, rollback_target_version_id::text, created_at
+                FROM model_versions
+                WHERE tenant_id = %s
+                ORDER BY created_at DESC
+                LIMIT 50
+                """,
+                (tenant_id,),
+            )
+            rows = cur.fetchall()
+            out: list[ModelVersionRecord] = []
+            for row in rows:
+                out.append(
+                    ModelVersionRecord(
+                        id=row[0],
+                        tenant_id=row[1],
+                        model_id=row[2],
+                        experiment_id=row[3],
+                        version=row[4],
+                        lifecycle_status=row[5],
+                        dataset_ref=row[6],
+                        evaluation_summary=row[7] if isinstance(row[7], dict) else json.loads(row[7] or "{}"),
+                        promotion_policy_passed=bool(row[8]),
+                        promoted_by=row[9],
+                        promoted_at_utc=row[10].astimezone(UTC).isoformat() if row[10] else None,
+                        rollback_target_version_id=row[11],
+                        created_at_utc=row[12].astimezone(UTC).isoformat() if row[12] else "",
+                    )
+                )
+            return out
+
     def get_prediction(self, tenant_id: str, prediction_id: str) -> PredictionRecord | None:
         with self._connect() as conn, conn.cursor() as cur:
             self._bind_tenant(cur, tenant_id)
@@ -785,6 +831,9 @@ class ModelOpsRegistry:
             predicted_at_utc=datetime.now(UTC).isoformat(),
         )
         return self._store.insert_prediction(rec)
+
+    def list_model_versions(self, tenant_id: str) -> list[ModelVersionRecord]:
+        return self._store.list_versions(tenant_id)
 
     def get_prediction_lineage(self, prediction_id: str, tenant_id: str) -> PredictionLineageResponse:
         pred = self._store.get_prediction(tenant_id, prediction_id)

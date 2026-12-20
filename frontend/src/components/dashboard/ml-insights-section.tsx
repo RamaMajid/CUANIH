@@ -14,9 +14,12 @@ import {
   evaluateStockoutRisk,
   FinanceTransaction,
   listFinanceTransactions,
+  listModelVersions,
   listProducts,
   listSales,
+  ModelVersionRecord,
   Product,
+  rollbackModelVersion,
   Sale,
   StockoutRiskResponse,
   TenantContextResponse,
@@ -50,6 +53,9 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
   const [cashflowRes, setCashflowRes] = useState<CashFlowForecastResponse | null>(null);
   const [anomalyRes, setAnomalyRes] = useState<AnomalyDetectionResponse | null>(null);
   const [driftRes, setDriftRes] = useState<DriftEvaluateResponse | null>(null);
+  const [modelVersions, setModelVersions] = useState<ModelVersionRecord[]>([]);
+  const [rollbackMsg, setRollbackMsg] = useState<string | null>(null);
+  const canManageModels = tenant.permissions.includes("tenant:manage");
 
   const loadOperationalData = useCallback(async () => {
     setLoadingSource(true);
@@ -69,7 +75,13 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
   }, [tenant.tenant_id, selectedProductId]);
 
   useEffect(() => {
-    void loadOperationalData();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadOperationalData();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadOperationalData]);
 
   const dailyDemandHistory = useMemo(() => {
@@ -137,7 +149,7 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
     const refVals = sortedAmounts.slice(0, mid);
     const curVals = sortedAmounts.slice(mid);
 
-    const [dRes, stRes, cfRes, anRes, drRes] = await Promise.all([
+    const [dRes, stRes, cfRes, anRes, drRes, mvRes] = await Promise.all([
       evaluateDemandForecast(tenant.tenant_id, {
         product_id: targetProd,
         reference_date: refDate,
@@ -174,6 +186,7 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
         current_values: curVals.length > 0 ? curVals : [0],
         min_samples: 10,
       }),
+      listModelVersions(tenant.tenant_id),
     ]);
 
     setRunning(false);
@@ -188,6 +201,7 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
     setCashflowRes(cfRes.ok ? cfRes.data : null);
     setAnomalyRes(anRes.ok ? anRes.data : null);
     setDriftRes(drRes.ok ? drRes.data : null);
+    setModelVersions(mvRes.ok ? mvRes.data : []);
   }
 
   const demandChartPoints: ChartDataPoint[] = useMemo(() => {
@@ -229,6 +243,23 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
     }
     return pts;
   }, [dailyCashflowHistory, cashflowRes]);
+
+  async function handleRollback(versionId: string) {
+    setRollbackMsg(null);
+    const res = await rollbackModelVersion(
+      tenant.tenant_id,
+      versionId,
+      "Controlled owner rollback from ML Insights dashboard",
+    );
+    if (!res.ok) {
+      setRollbackMsg(`Rollback failed: ${res.error.message}`);
+      return;
+    }
+    setRollbackMsg(
+      `Rolled back ${res.data.rolled_back_version.version} and restored ${res.data.restored_production_version.version} to production.`,
+    );
+    await loadOperationalData();
+  }
 
   if (!canReadAnalytics) {
     return (
@@ -590,6 +621,63 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
                 </div>
               </details>
             </div>
+          )}
+
+          {rollbackMsg ? (
+            <p className="alert alert-info" role="status">
+              {rollbackMsg}
+            </p>
+          ) : null}
+
+          {modelVersions.length > 0 ? (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Version</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {modelVersions.map((mv) => (
+                    <tr key={mv.id}>
+                      <td className="mono">{mv.version}</td>
+                      <td>
+                        <span
+                          className={
+                            mv.lifecycle_status === "production"
+                              ? "status-pill status-active"
+                              : mv.lifecycle_status === "rolled_back"
+                                ? "status-pill status-warning"
+                                : "status-pill status-idle"
+                          }
+                        >
+                          {mv.lifecycle_status.toUpperCase()}
+                        </span>
+                      </td>
+                      <td>
+                        {canManageModels &&
+                        mv.lifecycle_status === "production" &&
+                        mv.rollback_target_version_id ? (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => void handleRollback(mv.id)}
+                          >
+                            Roll Back
+                          </button>
+                        ) : (
+                          <span className="kpi-meta">No rollback needed</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="kpi-meta">No custom model versions registered for this business yet.</p>
           )}
         </article>
       </div>

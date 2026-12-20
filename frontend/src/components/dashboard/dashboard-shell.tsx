@@ -22,6 +22,9 @@ import { ImportsSection } from "./imports-section";
 import { MLInsightsSection } from "./ml-insights-section";
 import { OverviewSection } from "./overview-section";
 import { ScenariosSection } from "./scenarios-section";
+import { CreateBusinessForm, TeamAccessPanel } from "./workspace-modals";
+
+const TENANT_STORAGE_KEY = "cuanih-active-tenant";
 
 type AuthMode = "signin" | "signup";
 export type SectionId = "overview" | "commerce" | "finance" | "imports" | "ml" | "scenarios" | "analyst";
@@ -77,6 +80,7 @@ export function DashboardShell() {
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [activeOverlay, setActiveOverlay] = useState<"none" | "create-business" | "team">("none");
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
   const initialDates = defaultDateRange();
@@ -85,8 +89,9 @@ export function DashboardShell() {
 
   useEffect(() => {
     const initial = readStoredTheme();
-    setTheme(initial);
     applyTheme(initial);
+    const id = window.requestAnimationFrame(() => setTheme(initial));
+    return () => window.cancelAnimationFrame(id);
   }, []);
 
   useEffect(() => {
@@ -162,7 +167,14 @@ export function DashboardShell() {
     setMe(meRes.data);
     const activeMemberships = meRes.data.memberships.filter((m) => m.status === "active");
     if (activeMemberships.length > 0) {
-      const nextTenant = activeMemberships[0].tenant_id;
+      let savedId = "";
+      try {
+        savedId = window.localStorage.getItem(TENANT_STORAGE_KEY) ?? "";
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+      const matched = activeMemberships.find((m) => m.tenant_id === savedId);
+      const nextTenant = matched ? matched.tenant_id : activeMemberships[0].tenant_id;
       setSelectedTenantId(nextTenant);
       await loadTenantWorkspace(nextTenant);
     } else {
@@ -173,14 +185,21 @@ export function DashboardShell() {
   }, [loadTenantWorkspace]);
 
   useEffect(() => {
-    if (session) {
-      void loadIdentity();
-    } else {
-      setMe(null);
-      setTenantContext(null);
-      setSelectedTenantId("");
-      setMenuOpen(false);
-    }
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (session) {
+        void loadIdentity();
+      } else {
+        setMe(null);
+        setTenantContext(null);
+        setSelectedTenantId("");
+        setMenuOpen(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [session, loadIdentity]);
 
   function handleAuthTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -516,6 +535,12 @@ export function DashboardShell() {
                     onChange={(e) => {
                       const nextId = e.target.value;
                       setSelectedTenantId(nextId);
+                      try {
+                        window.localStorage.setItem(TENANT_STORAGE_KEY, nextId);
+                      } catch {
+                        // Ignore storage errors.
+                      }
+                      setActiveOverlay("none");
                       void loadTenantWorkspace(nextId);
                     }}
                   >
@@ -569,6 +594,66 @@ export function DashboardShell() {
                     {theme === "light" ? "Dark Mode" : "Light Mode"}
                   </span>
                 </button>
+
+                <button
+                  type="button"
+                  className="popover-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setActiveOverlay("create-business");
+                  }}
+                >
+                  <span className="popover-menu-item-left">
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <line x1="12" y1="5" x2="12" y2="19" />
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                    </svg>
+                    <span>New Business</span>
+                  </span>
+                  <span className="popover-menu-item-meta">Workspace</span>
+                </button>
+
+                {tenantContext?.permissions.includes("tenant:manage") ? (
+                  <button
+                    type="button"
+                    className="popover-menu-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setActiveOverlay("team");
+                    }}
+                  >
+                    <span className="popover-menu-item-left">
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                        <circle cx="9" cy="7" r="4" />
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                      </svg>
+                      <span>Team &amp; Role Access</span>
+                    </span>
+                    <span className="popover-menu-item-meta">Owner</span>
+                  </button>
+                ) : null}
 
                 <Link
                   href="/auth-check"
@@ -659,52 +744,71 @@ export function DashboardShell() {
                 Loading verified tenant permissions from Go Core API...
               </div>
             ) : !tenantContext ? (
-              <article className="card cascade-reveal reveal-1">
-                <h2>No Active Tenant Membership Found</h2>
-                <p className="muted">
-                  Signed in as <span className="mono">{session?.user.email}</span>, but no active tenant membership
-                  was returned by <span className="mono">GET /api/v1/me</span>. Assign a tenant membership in
-                  PostgreSQL or inspect token diagnostics on the Auth Diagnostics page.
-                </p>
-                <div className="action-row">
-                  <button type="button" className="btn-primary" onClick={() => void loadIdentity()}>
-                    Retry Membership Check
-                  </button>
-                  <Link href="/auth-check" className="btn-secondary btn-link">
-                    Open Auth Diagnostics
-                  </Link>
-                </div>
-              </article>
+              <CreateBusinessForm
+                title="Create Your First Business Workspace"
+                subtitle={`Signed in as ${session?.user.email ?? "operator"}. Set up your first UMKM business to start tracking sales, cash flow, imports, and forecasts.`}
+                onCreated={async (newTenantId) => {
+                  try {
+                    window.localStorage.setItem(TENANT_STORAGE_KEY, newTenantId);
+                  } catch {
+                    // Ignore storage errors.
+                  }
+                  await loadIdentity();
+                }}
+              />
             ) : (
-              <div
-                key={activeTab}
-                id={`panel-${activeTab}`}
-                role="tabpanel"
-                aria-labelledby={`nav-tab-${activeTab}`}
-              >
-                {activeTab === "overview" ? (
-                  <OverviewSection
-                    tenant={tenantContext}
-                    startDate={startDate}
-                    endDate={endDate}
-                    onDateRangeChange={(s, e) => {
-                      setStartDate(s);
-                      setEndDate(e);
+              <>
+                {activeOverlay === "create-business" ? (
+                  <CreateBusinessForm
+                    title="Create Additional Business Workspace"
+                    subtitle="Launch a separate tenant-isolated workspace for another store or branch."
+                    onCancel={() => setActiveOverlay("none")}
+                    onCreated={async (newTenantId) => {
+                      try {
+                        window.localStorage.setItem(TENANT_STORAGE_KEY, newTenantId);
+                      } catch {
+                        // Ignore storage errors.
+                      }
+                      setActiveOverlay("none");
+                      await loadIdentity();
                     }}
-                    onNavigate={(tab) => setActiveTab(tab)}
                   />
                 ) : null}
-                {activeTab === "commerce" ? <CommerceSection tenant={tenantContext} /> : null}
-                {activeTab === "finance" ? (
-                  <FinanceSection tenant={tenantContext} startDate={startDate} endDate={endDate} />
+
+                {activeOverlay === "team" && tenantContext.permissions.includes("tenant:manage") ? (
+                  <TeamAccessPanel tenant={tenantContext} onClose={() => setActiveOverlay("none")} />
                 ) : null}
-                {activeTab === "imports" ? <ImportsSection tenant={tenantContext} /> : null}
-                {activeTab === "ml" ? <MLInsightsSection tenant={tenantContext} /> : null}
-                {activeTab === "scenarios" ? <ScenariosSection tenant={tenantContext} /> : null}
-                {activeTab === "analyst" ? (
-                  <AnalystSection tenant={tenantContext} startDate={startDate} endDate={endDate} />
-                ) : null}
-              </div>
+
+                <div
+                  key={activeTab}
+                  id={`panel-${activeTab}`}
+                  role="tabpanel"
+                  aria-labelledby={`nav-tab-${activeTab}`}
+                >
+                  {activeTab === "overview" ? (
+                    <OverviewSection
+                      tenant={tenantContext}
+                      startDate={startDate}
+                      endDate={endDate}
+                      onDateRangeChange={(s, e) => {
+                        setStartDate(s);
+                        setEndDate(e);
+                      }}
+                      onNavigate={(tab) => setActiveTab(tab)}
+                    />
+                  ) : null}
+                  {activeTab === "commerce" ? <CommerceSection tenant={tenantContext} /> : null}
+                  {activeTab === "finance" ? (
+                    <FinanceSection tenant={tenantContext} startDate={startDate} endDate={endDate} />
+                  ) : null}
+                  {activeTab === "imports" ? <ImportsSection tenant={tenantContext} /> : null}
+                  {activeTab === "ml" ? <MLInsightsSection tenant={tenantContext} /> : null}
+                  {activeTab === "scenarios" ? <ScenariosSection tenant={tenantContext} /> : null}
+                  {activeTab === "analyst" ? (
+                    <AnalystSection tenant={tenantContext} startDate={startDate} endDate={endDate} />
+                  ) : null}
+                </div>
+              </>
             )}
           </>
         )}

@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	maxRequestBytes  = 2 << 20 // 2 MiB bounded payload
-	maxResponseBytes = 4 << 20 // 4 MiB bounded response
+	maxRequestBytes     = 2 << 20 // 2 MiB bounded payload
+	maxResponseBytes    = 4 << 20 // 4 MiB bounded response
+	InternalTokenHeader = "X-Internal-Service-Token"
 )
 
 // ErrUnavailable indicates the optional Python ML engine is unreachable or returned a 5xx failure.
@@ -31,10 +32,16 @@ type Client interface {
 	PostJSON(ctx context.Context, path string, payload map[string]any, requestID string) (int, []byte, error)
 }
 
+// GetClient optionally supports authenticated GET forwarding to ML Engine.
+type GetClient interface {
+	GetJSON(ctx context.Context, path string, requestID string) (int, []byte, error)
+}
+
 // HTTPClient implements Client over HTTP/1.1 with strict timeouts and bounded reads.
 type HTTPClient struct {
-	baseURL    string
-	httpClient *http.Client
+	baseURL       string
+	internalToken string
+	httpClient    *http.Client
 }
 
 // NewHTTPClient creates a bounded-timeout ML Engine HTTP bridge client.
@@ -48,6 +55,14 @@ func NewHTTPClient(baseURL string, timeout time.Duration) *HTTPClient {
 			Timeout: timeout,
 		},
 	}
+}
+
+// WithInternalToken configures a shared service token sent as X-Internal-Service-Token on every upstream call.
+func (c *HTTPClient) WithInternalToken(token string) *HTTPClient {
+	if c != nil {
+		c.internalToken = strings.TrimSpace(token)
+	}
+	return c
 }
 
 func (c *HTTPClient) PostJSON(ctx context.Context, path string, payload map[string]any, requestID string) (int, []byte, error) {
@@ -65,10 +80,45 @@ func (c *HTTPClient) PostJSON(ctx context.Context, path string, payload map[stri
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	if c.internalToken != "" {
+		req.Header.Set(InternalTokenHeader, c.internalToken)
+	}
 	if requestID != "" {
 		req.Header.Set(httpx.RequestIDHeader, requestID)
 	}
 
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, nil, ErrUnavailable
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return 0, nil, ErrUnavailable
+	}
+	if resp.StatusCode >= 500 {
+		return resp.StatusCode, nil, ErrUnavailable
+	}
+	return resp.StatusCode, body, nil
+}
+
+// GetJSON sends a bounded-timeout authenticated GET request to the local ML Engine.
+func (c *HTTPClient) GetJSON(ctx context.Context, path string, requestID string) (int, []byte, error) {
+	if c == nil || c.baseURL == "" {
+		return 0, nil, ErrUnavailable
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return 0, nil, fmt.Errorf("building ml get request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	if c.internalToken != "" {
+		req.Header.Set(InternalTokenHeader, c.internalToken)
+	}
+	if requestID != "" {
+		req.Header.Set(httpx.RequestIDHeader, requestID)
+	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return 0, nil, ErrUnavailable
@@ -167,8 +217,19 @@ func (h *Handler) ForwardTo(actionName, mlPath string) http.HandlerFunc {
 			return
 		}
 
+		if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			h.logger.ErrorContext(r.Context(), "ml engine rejected internal service credentials",
+				slog.String("request_id", reqID),
+				slog.String("action", actionName),
+				slog.Int("upstream_status", status),
+			)
+			httpx.WriteError(w, r, http.StatusServiceUnavailable, "ML_ENGINE_AUTH_ERROR", "ML intelligence service authentication failed; verify internal service token configuration")
+			return
+		}
+
 		if status >= 400 && status < 500 {
-			httpx.WriteError(w, r, http.StatusUnprocessableEntity, "ML_VALIDATION_ERROR", "ML intelligence payload failed validation")
+			msg := extractSafeValidationDetail(body)
+			httpx.WriteError(w, r, http.StatusUnprocessableEntity, "ML_VALIDATION_ERROR", msg)
 			return
 		}
 
@@ -179,6 +240,109 @@ func (h *Handler) ForwardTo(actionName, mlPath string) http.HandlerFunc {
 		w.WriteHeader(status)
 		_, _ = w.Write(body)
 	}
+}
+
+// HandleListModelVersions serves GET /api/v1/tenants/{tenant_id}/intelligence/model-versions.
+func (h *Handler) HandleListModelVersions(w http.ResponseWriter, r *http.Request) {
+	tc, ok := tenancy.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, r, http.StatusForbidden, "FORBIDDEN", "tenant context unavailable")
+		return
+	}
+	gc, ok := h.client.(GetClient)
+	if !ok {
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "ML_ENGINE_UNAVAILABLE", "ML intelligence service does not support version listing")
+		return
+	}
+	reqID := httpx.RequestIDFromContext(r.Context())
+	status, body, err := gc.GetJSON(r.Context(), "/api/v1/modelops/model-versions?tenant_id="+tc.TenantID.String(), reqID)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "ML_ENGINE_UNAVAILABLE", "ML intelligence service is currently unavailable")
+		return
+	}
+	if status >= 400 {
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "ML_ENGINE_ERROR", "failed to retrieve model versions from ML Engine")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+}
+
+// HandleRollbackModelVersion serves POST /api/v1/tenants/{tenant_id}/intelligence/model-versions/{version_id}/rollback (owner only).
+func (h *Handler) HandleRollbackModelVersion(w http.ResponseWriter, r *http.Request) {
+	tc, ok := tenancy.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, r, http.StatusForbidden, "FORBIDDEN", "tenant context unavailable")
+		return
+	}
+	id, ok := auth.IdentityFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+		return
+	}
+	versionID := strings.TrimSpace(r.PathValue("version_id"))
+	if versionID == "" {
+		httpx.WriteError(w, r, http.StatusBadRequest, "VALIDATION_ERROR", "version_id is required")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload == nil {
+		payload = map[string]any{}
+	}
+	payload["tenant_id"] = tc.TenantID.String()
+	payload["operator_id"] = id.UserID
+	if _, hasReason := payload["reason"]; !hasReason {
+		payload["reason"] = "Owner-initiated controlled rollback from dashboard"
+	}
+
+	reqID := httpx.RequestIDFromContext(r.Context())
+	status, body, err := h.client.PostJSON(r.Context(), "/api/v1/modelops/model-versions/"+versionID+"/rollback", payload, reqID)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "ML_ENGINE_UNAVAILABLE", "ML intelligence service is currently unavailable")
+		return
+	}
+	if status >= 400 && status < 500 {
+		httpx.WriteError(w, r, status, "ML_ROLLBACK_REJECTED", extractSafeValidationDetail(body))
+		return
+	}
+	h.recordAudit(r.Context(), tc, id.UserID, reqID, "mlbridge.model_rollback", audit.OutcomeAllowed, map[string]any{"version_id": versionID})
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
+}
+
+func extractSafeValidationDetail(body []byte) string {
+	const fallback = "ML intelligence payload failed validation"
+	if len(body) == 0 {
+		return fallback
+	}
+	var parsed struct {
+		Detail any `json:"detail"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil || parsed.Detail == nil {
+		return fallback
+	}
+	switch d := parsed.Detail.(type) {
+	case string:
+		trimmed := strings.TrimSpace(d)
+		if trimmed != "" && len(trimmed) <= 240 {
+			return trimmed
+		}
+	case []any:
+		if len(d) > 0 {
+			if first, ok := d[0].(map[string]any); ok {
+				if m, ok := first["msg"].(string); ok && strings.TrimSpace(m) != "" {
+					msg := strings.TrimSpace(m)
+					if len(msg) <= 240 {
+						return "ML validation error: " + msg
+					}
+				}
+			}
+		}
+	}
+	return fallback
 }
 
 func (h *Handler) recordAudit(ctx context.Context, tc tenancy.TenantContext, actorUserID, requestID, action, outcome string, meta map[string]any) {

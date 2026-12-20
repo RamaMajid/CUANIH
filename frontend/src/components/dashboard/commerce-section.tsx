@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   createCustomer,
@@ -24,7 +24,11 @@ import {
   Supplier,
   TenantContextResponse,
   updateCapabilities,
+  updateCustomer,
+  updateProduct,
+  updateSupplier,
 } from "@/lib/api-client";
+import { downloadCsvFile } from "@/lib/csv-export";
 
 interface CommerceSectionProps {
   tenant: TenantContextResponse;
@@ -92,6 +96,12 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
   const [savingMv, setSavingMv] = useState(false);
   const [togglingCap, setTogglingCap] = useState(false);
 
+  // Catalog search & pagination
+  const [prodSearch, setProdSearch] = useState("");
+  const [prodStatusFilter, setProdStatusFilter] = useState<"all" | "active" | "archived">("all");
+  const [prodPage, setProdPage] = useState(1);
+  const PAGE_SIZE = 8;
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -147,7 +157,13 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
   }, [tenant.tenant_id, saleProductId, purchProductId, mvProductId]);
 
   useEffect(() => {
-    void loadData();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadData();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadData]);
 
   function handleSubTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -344,6 +360,59 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
     await loadData();
   }
 
+  async function handleToggleProductStatus(p: Product) {
+    setFeedback(null);
+    const nextStatus: "active" | "archived" = p.status === "archived" ? "active" : "archived";
+    const res = await updateProduct(tenant.tenant_id, p.id, { status: nextStatus });
+    if (!res.ok) {
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+    setFeedback({ kind: "success", text: `Updated "${p.name}" to ${nextStatus}.` });
+    await loadData();
+  }
+
+  async function handleToggleCustomerStatus(c: Customer) {
+    setFeedback(null);
+    const nextStatus: "active" | "archived" = c.status === "archived" ? "active" : "archived";
+    const res = await updateCustomer(tenant.tenant_id, c.id, { status: nextStatus });
+    if (!res.ok) {
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+    setFeedback({ kind: "success", text: `Updated customer "${c.display_name}" to ${nextStatus}.` });
+    await loadData();
+  }
+
+  async function handleToggleSupplierStatus(s: Supplier) {
+    setFeedback(null);
+    const nextStatus: "active" | "archived" = s.status === "archived" ? "active" : "archived";
+    const res = await updateSupplier(tenant.tenant_id, s.id, { status: nextStatus });
+    if (!res.ok) {
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+    setFeedback({ kind: "success", text: `Updated supplier "${s.display_name}" to ${nextStatus}.` });
+    await loadData();
+  }
+
+  const filteredProducts = useMemo(() => {
+    const q = prodSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      if (prodStatusFilter !== "all" && p.status !== prodStatusFilter) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.sku ?? "").toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+      );
+    });
+  }, [products, prodSearch, prodStatusFilter]);
+
+  const totalProdPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  const safeProdPage = Math.min(prodPage, totalProdPages);
+  const pagedProducts = filteredProducts.slice((safeProdPage - 1) * PAGE_SIZE, safeProdPage * PAGE_SIZE);
+
   const productNameById = new Map(products.map((p) => [p.id, p.name]));
 
   return (
@@ -398,44 +467,154 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
             <article className="card card-dense cascade-reveal reveal-1">
               <div className="card-header">
                 <h3>Product &amp; Service Catalog</h3>
-                <span className="status-pill status-active">ACTUAL: {products.length} items</span>
+                <div className="action-row">
+                  <span className="status-pill status-active">ACTUAL: {filteredProducts.length} items</span>
+                  {products.length > 0 ? (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() =>
+                        downloadCsvFile(
+                          "cuanih-catalog.csv",
+                          ["Name", "Type", "Category", "SKU", "Unit", `Price (${tenant.currency})`, "Status"],
+                          filteredProducts.map((p) => [
+                            p.name,
+                            p.kind,
+                            p.category,
+                            p.sku ?? "",
+                            p.unit_of_measure,
+                            p.default_price,
+                            p.status,
+                          ]),
+                        )
+                      }
+                    >
+                      Export CSV
+                    </button>
+                  ) : null}
+                </div>
               </div>
+
+              {products.length > 0 ? (
+                <div className="form-row">
+                  <div className="field">
+                    <label htmlFor="prod-search">Search Catalog</label>
+                    <input
+                      id="prod-search"
+                      type="search"
+                      value={prodSearch}
+                      onChange={(e) => {
+                        setProdSearch(e.target.value);
+                        setProdPage(1);
+                      }}
+                      placeholder="Filter by name, SKU, or category..."
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="prod-status-filter">Status</label>
+                    <select
+                      id="prod-status-filter"
+                      value={prodStatusFilter}
+                      onChange={(e) => {
+                        setProdStatusFilter(e.target.value as "all" | "active" | "archived");
+                        setProdPage(1);
+                      }}
+                    >
+                      <option value="all">All items</option>
+                      <option value="active">Active only</option>
+                      <option value="archived">Archived only</option>
+                    </select>
+                  </div>
+                </div>
+              ) : null}
 
               {loading ? (
                 <div className="empty-state" role="status">
                   Loading tenant catalog...
                 </div>
-              ) : products.length === 0 ? (
+              ) : filteredProducts.length === 0 ? (
                 <div className="empty-state">
-                  No products or services registered yet. Add your first catalog item on the right.
+                  {products.length === 0
+                    ? "No products or services registered yet. Add your first catalog item on the right."
+                    : "No catalog items match your search filter."}
                 </div>
               ) : (
-                <div className="table-wrap">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Name</th>
-                        <th>Type</th>
-                        <th>SKU</th>
-                        <th>Unit</th>
-                        <th className="num">Default Price ({tenant.currency})</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {products.map((p) => (
-                        <tr key={p.id}>
-                          <td>{p.name}</td>
-                          <td>
-                            <span className="status-pill status-idle">{p.kind}</span>
-                          </td>
-                          <td className="mono">{p.sku ?? "none"}</td>
-                          <td>{p.unit_of_measure}</td>
-                          <td className="num">{p.default_price}</td>
+                <>
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Name</th>
+                          <th>Status</th>
+                          <th>SKU</th>
+                          <th className="num">Default Price ({tenant.currency})</th>
+                          {canWrite ? <th>Action</th> : null}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {pagedProducts.map((p) => (
+                          <tr key={p.id}>
+                            <td>
+                              <div>{p.name}</div>
+                              <div className="kpi-meta">
+                                {p.kind} | {p.unit_of_measure}
+                              </div>
+                            </td>
+                            <td>
+                              <span
+                                className={
+                                  p.status === "archived"
+                                    ? "status-pill status-idle"
+                                    : "status-pill status-active"
+                                }
+                              >
+                                {p.status.toUpperCase()}
+                              </span>
+                            </td>
+                            <td className="mono">{p.sku ?? "none"}</td>
+                            <td className="num">{p.default_price}</td>
+                            {canWrite ? (
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  onClick={() => void handleToggleProductStatus(p)}
+                                >
+                                  {p.status === "archived" ? "Restore" : "Archive"}
+                                </button>
+                              </td>
+                            ) : null}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {totalProdPages > 1 ? (
+                    <div className="card-header">
+                      <span className="kpi-meta">
+                        Page {safeProdPage} of {totalProdPages}
+                      </span>
+                      <div className="action-row">
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={safeProdPage <= 1}
+                          onClick={() => setProdPage((pg) => Math.max(1, pg - 1))}
+                        >
+                          Previous
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={safeProdPage >= totalProdPages}
+                          onClick={() => setProdPage((pg) => Math.min(totalProdPages, pg + 1))}
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </>
               )}
             </article>
 
@@ -663,6 +842,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                       <th>Name</th>
                       <th>Contact</th>
                       <th>Status</th>
+                      {canWrite ? <th>Action</th> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -671,8 +851,25 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                         <td>{c.display_name}</td>
                         <td>{c.contact_info || "none"}</td>
                         <td>
-                          <span className="status-pill status-active">{c.status.toUpperCase()}</span>
+                          <span
+                            className={
+                              c.status === "archived" ? "status-pill status-idle" : "status-pill status-active"
+                            }
+                          >
+                            {c.status.toUpperCase()}
+                          </span>
                         </td>
+                        {canWrite ? (
+                          <td>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => void handleToggleCustomerStatus(c)}
+                            >
+                              {c.status === "archived" ? "Restore" : "Archive"}
+                            </button>
+                          </td>
+                        ) : null}
                       </tr>
                     ))}
                   </tbody>
@@ -729,6 +926,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                       <th>Name</th>
                       <th>Contact</th>
                       <th>Status</th>
+                      {canWrite ? <th>Action</th> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -737,8 +935,25 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                         <td>{s.display_name}</td>
                         <td>{s.contact_info || "none"}</td>
                         <td>
-                          <span className="status-pill status-active">{s.status.toUpperCase()}</span>
+                          <span
+                            className={
+                              s.status === "archived" ? "status-pill status-idle" : "status-pill status-active"
+                            }
+                          >
+                            {s.status.toUpperCase()}
+                          </span>
                         </td>
+                        {canWrite ? (
+                          <td>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => void handleToggleSupplierStatus(s)}
+                            >
+                              {s.status === "archived" ? "Restore" : "Archive"}
+                            </button>
+                          </td>
+                        ) : null}
                       </tr>
                     ))}
                   </tbody>
