@@ -16,6 +16,7 @@ import (
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/decisions"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/finance"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/identity"
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/mlbridge"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/audit"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/auth"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/config"
@@ -71,6 +72,7 @@ func run(logger *slog.Logger) error {
 		Decisions:      decisions.NewPostgresRepository(pool),
 		Analyst:        analyst.NewPostgresRepository(pool),
 		AnalystLLM:     analyst.NewOllamaClient(cfg.OllamaBaseURL, cfg.OllamaModel),
+		MLBridge:       mlbridge.NewHTTPClient(cfg.MLEngineURL, 10*time.Second),
 		Auditor:        audit.NewPostgresWriter(pool),
 		AllowedOrigins: cfg.AllowedOrigins,
 	})

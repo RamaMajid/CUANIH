@@ -12,6 +12,7 @@ import (
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/decisions"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/finance"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/identity"
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/mlbridge"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/audit"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/auth"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/httpx"
@@ -35,6 +36,7 @@ type ServerDeps struct {
 	Decisions      decisions.Repository
 	Analyst        analyst.Repository
 	AnalystLLM     analyst.LLMClient
+	MLBridge       mlbridge.Client
 	Auditor        audit.Writer
 	AllowedOrigins []string
 }
@@ -182,6 +184,19 @@ func NewHandler(deps ServerDeps) http.Handler {
 		mux.Handle("GET /api/v1/tenants/{tenant_id}/analyst/conversations", requireAuth(requireTenantRead(http.HandlerFunc(aiHandler.HandleListConversations))))
 		mux.Handle("GET /api/v1/tenants/{tenant_id}/analyst/conversations/{conversation_id}", requireAuth(requireTenantRead(http.HandlerFunc(aiHandler.HandleGetConversation))))
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/analyst/ask", requireAuth(requireTenantRead(http.HandlerFunc(aiHandler.HandleAsk))))
+	}
+
+	if deps.MLBridge != nil {
+		mlHandler := mlbridge.NewHandler(deps.MLBridge, deps.Auditor, logger)
+
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/data-quality", requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("data_quality", "/api/v1/data-quality/evaluate"))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/demand-forecast", requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("demand_forecast", "/api/v1/commerce/demand-forecast"))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/stockout-risk", requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("stockout_risk", "/api/v1/commerce/stockout-risk"))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/cashflow-forecast", requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("cashflow_forecast", "/api/v1/finance/cashflow-forecast"))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/anomaly-candidates", requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("anomaly_candidates", "/api/v1/finance/anomaly-candidates"))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/scenario-compare", requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("scenario_compare", "/api/v1/decisions/scenario-compare"))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/optimize-restock", requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("optimize_restock", "/api/v1/decisions/optimize-restock"))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/drift-evaluate", requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("drift_evaluate", "/api/v1/modelops/drift/evaluate"))))
 	}
 
 	// Outer middleware order: RequestID -> Recovery -> SecurityHeaders -> Metrics -> Logging -> CORS -> Router.

@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/database"
 )
 
 // Repository defines tenant-scoped persistence operations for Phase 4 finance workflows.
@@ -54,14 +56,17 @@ func mapPGError(err error) error {
 }
 
 func (r *PostgresRepository) CreateAccount(ctx context.Context, a Account) (Account, error) {
-	const q = `
-		INSERT INTO financial_accounts (id, tenant_id, name, account_type, currency_code, opening_balance, status)
-		VALUES ($1, $2, $3, $4, $5, $6::numeric, $7)
-		RETURNING created_at, updated_at
-	`
-	if err := r.pool.QueryRow(ctx, q,
-		a.ID, a.TenantID, a.Name, a.AccountType, a.CurrencyCode, a.OpeningBalance, a.Status,
-	).Scan(&a.CreatedAt, &a.UpdatedAt); err != nil {
+	err := database.WithTenantTx(ctx, r.pool, a.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		const q = `
+			INSERT INTO financial_accounts (id, tenant_id, name, account_type, currency_code, opening_balance, status)
+			VALUES ($1, $2, $3, $4, $5, $6::numeric, $7)
+			RETURNING created_at, updated_at
+		`
+		return tx.QueryRow(ctx, q,
+			a.ID, a.TenantID, a.Name, a.AccountType, a.CurrencyCode, a.OpeningBalance, a.Status,
+		).Scan(&a.CreatedAt, &a.UpdatedAt)
+	})
+	if err != nil {
 		return Account{}, fmt.Errorf("creating financial account: %w", mapPGError(err))
 	}
 	return a, nil
@@ -146,13 +151,16 @@ func (r *PostgresRepository) ListAllAccounts(ctx context.Context, tenantID uuid.
 }
 
 func (r *PostgresRepository) CreateCategory(ctx context.Context, c Category) (Category, error) {
-	const q = `
-		INSERT INTO financial_categories (id, tenant_id, name, category_type, status)
-		VALUES ($1, $2, $3, $4, $5)
-		RETURNING created_at, updated_at
-	`
-	if err := r.pool.QueryRow(ctx, q, c.ID, c.TenantID, c.Name, c.CategoryType, c.Status).
-		Scan(&c.CreatedAt, &c.UpdatedAt); err != nil {
+	err := database.WithTenantTx(ctx, r.pool, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		const q = `
+			INSERT INTO financial_categories (id, tenant_id, name, category_type, status)
+			VALUES ($1, $2, $3, $4, $5)
+			RETURNING created_at, updated_at
+		`
+		return tx.QueryRow(ctx, q, c.ID, c.TenantID, c.Name, c.CategoryType, c.Status).
+			Scan(&c.CreatedAt, &c.UpdatedAt)
+	})
+	if err != nil {
 		return Category{}, fmt.Errorf("creating financial category: %w", mapPGError(err))
 	}
 	return c, nil
@@ -256,20 +264,23 @@ func (r *PostgresRepository) FindTransactionByIdempotencyKey(ctx context.Context
 	return &tx, nil
 }
 
-func (r *PostgresRepository) CreateTransaction(ctx context.Context, tx Transaction) (Transaction, error) {
-	const q = `
-		INSERT INTO financial_transactions (
-			id, tenant_id, account_id, category_id, direction, amount, currency_code, occurred_at, source_type, reference_id, description, idempotency_key, created_by
-		) VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8, $9, $10, $11, $12, $13)
-		RETURNING created_at
-	`
-	if err := r.pool.QueryRow(ctx, q,
-		tx.ID, tx.TenantID, tx.AccountID, tx.CategoryID, tx.Direction, tx.Amount, tx.CurrencyCode,
-		tx.OccurredAt, tx.SourceType, tx.ReferenceID, tx.Description, tx.IdempotencyKey, tx.CreatedBy,
-	).Scan(&tx.CreatedAt); err != nil {
+func (r *PostgresRepository) CreateTransaction(ctx context.Context, txRec Transaction) (Transaction, error) {
+	err := database.WithTenantTx(ctx, r.pool, txRec.TenantID, func(ctx context.Context, dbTx pgx.Tx) error {
+		const q = `
+			INSERT INTO financial_transactions (
+				id, tenant_id, account_id, category_id, direction, amount, currency_code, occurred_at, source_type, reference_id, description, idempotency_key, created_by
+			) VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8, $9, $10, $11, $12, $13)
+			RETURNING created_at
+		`
+		return dbTx.QueryRow(ctx, q,
+			txRec.ID, txRec.TenantID, txRec.AccountID, txRec.CategoryID, txRec.Direction, txRec.Amount, txRec.CurrencyCode,
+			txRec.OccurredAt, txRec.SourceType, txRec.ReferenceID, txRec.Description, txRec.IdempotencyKey, txRec.CreatedBy,
+		).Scan(&txRec.CreatedAt)
+	})
+	if err != nil {
 		return Transaction{}, fmt.Errorf("creating financial transaction: %w", mapPGError(err))
 	}
-	return tx, nil
+	return txRec, nil
 }
 
 func (r *PostgresRepository) ListTransactions(ctx context.Context, tenantID uuid.UUID, limit, offset int) ([]Transaction, int, error) {
@@ -308,31 +319,34 @@ func (r *PostgresRepository) ListTransactions(ctx context.Context, tenantID uuid
 }
 
 func (r *PostgresRepository) ListTransactionsBefore(ctx context.Context, tenantID uuid.UUID, endUTCExcl time.Time) ([]Transaction, error) {
-	const q = `
-		SELECT id, tenant_id, account_id, category_id, direction, amount::text, currency_code, occurred_at, source_type, reference_id, description, idempotency_key, created_by, created_at
-		FROM financial_transactions
-		WHERE tenant_id = $1 AND occurred_at < $2
-		ORDER BY occurred_at ASC, id ASC
-	`
-	rows, err := r.pool.Query(ctx, q, tenantID, endUTCExcl)
-	if err != nil {
-		return nil, fmt.Errorf("listing transactions before %s: %w", endUTCExcl.Format(time.RFC3339), err)
-	}
-	defer rows.Close()
-
 	items := make([]Transaction, 0)
-	for rows.Next() {
-		var tx Transaction
-		if err := rows.Scan(
-			&tx.ID, &tx.TenantID, &tx.AccountID, &tx.CategoryID, &tx.Direction, &tx.Amount, &tx.CurrencyCode,
-			&tx.OccurredAt, &tx.SourceType, &tx.ReferenceID, &tx.Description, &tx.IdempotencyKey, &tx.CreatedBy, &tx.CreatedAt,
-		); err != nil {
-			return nil, fmt.Errorf("scanning financial transaction: %w", err)
+	err := database.WithTenantTx(ctx, r.pool, tenantID, func(ctx context.Context, dbTx pgx.Tx) error {
+		const q = `
+			SELECT id, tenant_id, account_id, category_id, direction, amount::text, currency_code, occurred_at, source_type, reference_id, description, idempotency_key, created_by, created_at
+			FROM financial_transactions
+			WHERE tenant_id = $1 AND occurred_at < $2
+			ORDER BY occurred_at ASC, id ASC
+		`
+		rows, err := dbTx.Query(ctx, q, tenantID, endUTCExcl)
+		if err != nil {
+			return fmt.Errorf("listing transactions before %s: %w", endUTCExcl.Format(time.RFC3339), err)
 		}
-		items = append(items, tx)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterating financial transactions: %w", err)
+		defer rows.Close()
+
+		for rows.Next() {
+			var txRec Transaction
+			if err := rows.Scan(
+				&txRec.ID, &txRec.TenantID, &txRec.AccountID, &txRec.CategoryID, &txRec.Direction, &txRec.Amount, &txRec.CurrencyCode,
+				&txRec.OccurredAt, &txRec.SourceType, &txRec.ReferenceID, &txRec.Description, &txRec.IdempotencyKey, &txRec.CreatedBy, &txRec.CreatedAt,
+			); err != nil {
+				return fmt.Errorf("scanning financial transaction: %w", err)
+			}
+			items = append(items, txRec)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
 	}
 	return items, nil
 }

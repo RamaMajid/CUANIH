@@ -1,0 +1,205 @@
+package mlbridge
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/audit"
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/auth"
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/httpx"
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/tenancy"
+)
+
+const (
+	maxRequestBytes  = 2 << 20 // 2 MiB bounded payload
+	maxResponseBytes = 4 << 20 // 4 MiB bounded response
+)
+
+// ErrUnavailable indicates the optional Python ML engine is unreachable or returned a 5xx failure.
+var ErrUnavailable = errors.New("ml engine unavailable")
+
+// Client forwards tenant-verified JSON payloads to the local FastAPI ML Engine with bounded timeouts.
+type Client interface {
+	PostJSON(ctx context.Context, path string, payload map[string]any, requestID string) (int, []byte, error)
+}
+
+// HTTPClient implements Client over HTTP/1.1 with strict timeouts and bounded reads.
+type HTTPClient struct {
+	baseURL    string
+	httpClient *http.Client
+}
+
+// NewHTTPClient creates a bounded-timeout ML Engine HTTP bridge client.
+func NewHTTPClient(baseURL string, timeout time.Duration) *HTTPClient {
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	return &HTTPClient{
+		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		httpClient: &http.Client{
+			Timeout: timeout,
+		},
+	}
+}
+
+func (c *HTTPClient) PostJSON(ctx context.Context, path string, payload map[string]any, requestID string) (int, []byte, error) {
+	if c == nil || c.baseURL == "" {
+		return 0, nil, ErrUnavailable
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return 0, nil, fmt.Errorf("encoding ml payload: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(encoded))
+	if err != nil {
+		return 0, nil, fmt.Errorf("building ml request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if requestID != "" {
+		req.Header.Set(httpx.RequestIDHeader, requestID)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, nil, ErrUnavailable
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return 0, nil, ErrUnavailable
+	}
+	if resp.StatusCode >= 500 {
+		return resp.StatusCode, nil, ErrUnavailable
+	}
+	return resp.StatusCode, body, nil
+}
+
+// Handler exposes tenant-scoped, RBAC-protected orchestration endpoints forwarding to ml-engine.
+type Handler struct {
+	client  Client
+	auditor audit.Writer
+	logger  *slog.Logger
+}
+
+// NewHandler creates an ML bridge HTTP handler.
+func NewHandler(client Client, auditor audit.Writer, logger *slog.Logger) *Handler {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Handler{
+		client:  client,
+		auditor: auditor,
+		logger:  logger,
+	}
+}
+
+// ForwardTo returns an http.HandlerFunc that verifies tenant scope, blocks cross-tenant body overrides,
+// injects the verified tenant_id, forwards to mlPath, and degrades cleanly on ML Engine unavailability.
+func (h *Handler) ForwardTo(actionName, mlPath string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tc, ok := tenancy.FromContext(r.Context())
+		if !ok {
+			httpx.WriteError(w, r, http.StatusForbidden, "FORBIDDEN", "tenant context unavailable")
+			return
+		}
+		id, ok := auth.IdentityFromContext(r.Context())
+		if !ok {
+			httpx.WriteError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+			return
+		}
+		reqID := httpx.RequestIDFromContext(r.Context())
+
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
+		var payload map[string]any
+		dec := json.NewDecoder(r.Body)
+		if err := dec.Decode(&payload); err != nil || payload == nil {
+			httpx.WriteError(w, r, http.StatusBadRequest, "BAD_REQUEST", "request body must be a valid JSON object")
+			return
+		}
+
+		// Block any attempt to override tenant_id in the request body with another tenant.
+		if rawTenant, exists := payload["tenant_id"]; exists {
+			supplied := strings.TrimSpace(fmt.Sprintf("%v", rawTenant))
+			if supplied != "" && supplied != tc.TenantID.String() {
+				h.recordAudit(r.Context(), tc, id.UserID, reqID, "mlbridge."+actionName, audit.OutcomeDenied, map[string]any{
+					"reason": "cross_tenant_body_mismatch",
+				})
+				httpx.WriteError(w, r, http.StatusForbidden, "FORBIDDEN", "payload tenant_id does not match verified tenant scope")
+				return
+			}
+		}
+
+		// Always stamp server-verified tenant_id and default currency when absent.
+		payload["tenant_id"] = tc.TenantID.String()
+		if _, hasCurrency := payload["currency_code"]; !hasCurrency && tc.Currency != "" {
+			if actionName == "cashflow_forecast" || actionName == "anomaly_candidates" || actionName == "scenario_compare" || actionName == "optimize_restock" {
+				payload["currency_code"] = tc.Currency
+			}
+		}
+
+		status, body, err := h.client.PostJSON(r.Context(), mlPath, payload, reqID)
+		if err != nil {
+			if errors.Is(err, ErrUnavailable) {
+				h.logger.WarnContext(r.Context(), "ml engine unreachable during bridge call",
+					slog.String("request_id", reqID),
+					slog.String("action", actionName),
+				)
+				httpx.WriteError(w, r, http.StatusServiceUnavailable, "ML_ENGINE_UNAVAILABLE", "ML intelligence service is currently unavailable; core commerce and finance workflows remain operational")
+				return
+			}
+			h.logger.ErrorContext(r.Context(), "ml bridge forwarding failed",
+				slog.String("request_id", reqID),
+				slog.String("action", actionName),
+				slog.String("error", err.Error()),
+			)
+			httpx.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to invoke ML intelligence service")
+			return
+		}
+
+		if status >= 400 && status < 500 {
+			httpx.WriteError(w, r, http.StatusUnprocessableEntity, "ML_VALIDATION_ERROR", "ML intelligence payload failed validation")
+			return
+		}
+
+		h.recordAudit(r.Context(), tc, id.UserID, reqID, "mlbridge."+actionName, audit.OutcomeAllowed, map[string]any{
+			"upstream_status": status,
+		})
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write(body)
+	}
+}
+
+func (h *Handler) recordAudit(ctx context.Context, tc tenancy.TenantContext, actorUserID, requestID, action, outcome string, meta map[string]any) {
+	if h.auditor == nil {
+		return
+	}
+	tid := tc.TenantID
+	if err := h.auditor.Record(ctx, audit.Event{
+		TenantID:     &tid,
+		ActorUserID:  actorUserID,
+		Action:       action,
+		ResourceType: "ml_intelligence",
+		ResourceID:   tc.TenantID.String(),
+		Outcome:      outcome,
+		RequestID:    requestID,
+		Metadata:     meta,
+	}); err != nil {
+		h.logger.ErrorContext(ctx, "failed to record mlbridge audit event",
+			slog.String("action", action),
+			slog.String("error", err.Error()),
+		)
+	}
+}
+

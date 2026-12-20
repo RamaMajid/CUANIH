@@ -83,6 +83,7 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:-http://localhost:3000}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-cuanih-api}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
+      ML_ENGINE_URL: ${CONTAINER_ML_ENGINE_URL:-http://ml-engine:8001}
       OLLAMA_BASE_URL: ${CONTAINER_OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
     ports:
