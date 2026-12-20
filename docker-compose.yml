@@ -2,14 +2,17 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: cuanih-postgres
+    profiles: ["data", "core"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-cuanih}
       POSTGRES_USER: ${POSTGRES_USER:-cuanih}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_for_local_only}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - cuanih-postgres-data:/var/lib/postgresql/data
+    networks:
+      - cuanih-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cuanih} -d ${POSTGRES_DB:-cuanih}"]
       interval: 5s
@@ -19,16 +22,91 @@ services:
   redis:
     image: redis:7-alpine
     container_name: cuanih-redis
+    profiles: ["data", "core"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - cuanih-redis-data:/data
+    networks:
+      - cuanih-net
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: cuanih-frontend
+    profiles: ["core"]
+    environment:
+      NODE_ENV: production
+      PORT: ${FRONTEND_PORT:-3000}
+      DATABASE_URL: postgres://${POSTGRES_USER:-cuanih}:${POSTGRES_PASSWORD:-change_me_for_local_only}@postgres:5432/${POSTGRES_DB:-cuanih}?sslmode=disable
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-change_me_for_local_only_32_chars_min}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - cuanih-net
+    security_opt:
+      - no-new-privileges:true
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: cuanih-backend
+    profiles: ["core"]
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      BACKEND_PORT: ${BACKEND_PORT:-8080}
+      DATABASE_URL: postgres://${POSTGRES_USER:-cuanih}:${POSTGRES_PASSWORD:-change_me_for_local_only}@postgres:5432/${POSTGRES_DB:-cuanih}?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      # Uses internal Docker DNS so backend can verify Better Auth JWTs without hairpinning localhost.
+      JWKS_URL: ${CONTAINER_JWKS_URL:-http://frontend:3000/api/auth/jwks}
+      JWT_ISSUER: ${JWT_ISSUER:-http://localhost:3000}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-cuanih-api}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    networks:
+      - cuanih-net
+    security_opt:
+      - no-new-privileges:true
+
+  ml-engine:
+    build:
+      context: ./ml-engine
+      dockerfile: Dockerfile
+    container_name: cuanih-ml-engine
+    profiles: ["core", "ai"]
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      ML_ENGINE_PORT: ${ML_ENGINE_PORT:-8001}
+      DATABASE_URL: postgres://${POSTGRES_USER:-cuanih}:${POSTGRES_PASSWORD:-change_me_for_local_only}@postgres:5432/${POSTGRES_DB:-cuanih}?sslmode=disable
+      OLLAMA_BASE_URL: ${CONTAINER_OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+    ports:
+      - "127.0.0.1:${ML_ENGINE_PORT:-8001}:8001"
+    networks:
+      - cuanih-net
+    security_opt:
+      - no-new-privileges:true
 
   # Optional: start with `docker compose --profile ai up -d ollama`
   ollama:
@@ -36,9 +114,15 @@ services:
     container_name: cuanih-ollama
     profiles: ["ai"]
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - cuanih-ollama-data:/root/.ollama
+    networks:
+      - cuanih-net
+
+networks:
+  cuanih-net:
+    driver: bridge
 
 volumes:
   cuanih-postgres-data:

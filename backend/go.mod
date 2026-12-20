@@ -1,3 +1,3 @@
-module github.com/your-org/cuanih/backend
+module github.com/RamaMajid/CUANIH/backend
 
 go 1.23
