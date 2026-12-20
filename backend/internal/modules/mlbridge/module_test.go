@@ -134,4 +134,3 @@ func TestHandler_DegradesGracefullyWhenMLEngineUnavailable(t *testing.T) {
 		t.Fatalf("503 response must not leak internal ML engine URL: %s", rec.Body.String())
 	}
 }
-
