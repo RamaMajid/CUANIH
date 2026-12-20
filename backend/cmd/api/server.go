@@ -8,6 +8,7 @@ import (
 
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/commerce"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/dataeng"
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/decisions"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/finance"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/identity"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/audit"
@@ -30,6 +31,7 @@ type ServerDeps struct {
 	Commerce       commerce.Repository
 	Finance        finance.Repository
 	DataEng        dataeng.Repository
+	Decisions      decisions.Repository
 	Auditor        audit.Writer
 	AllowedOrigins []string
 }
@@ -155,6 +157,15 @@ func NewHandler(deps ServerDeps) http.Handler {
 		mux.Handle("GET /api/v1/tenants/{tenant_id}/imports/{import_id}/errors", requireAuth(requireTenantRead(http.HandlerFunc(dataHandler.HandleListImportErrors))))
 		mux.Handle("GET /api/v1/tenants/{tenant_id}/datasets", requireAuth(requireTenantRead(http.HandlerFunc(dataHandler.HandleListDatasets))))
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/datasets", requireAuth(requireAnalyticsRead(http.HandlerFunc(dataHandler.HandleRegisterDataset))))
+	}
+
+	if deps.Decisions != nil {
+		decSvc := decisions.NewService(deps.Decisions, deps.Auditor, logger)
+		decHandler := decisions.NewHandler(decSvc, logger)
+
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/scenarios", requireAuth(requireTenantRead(http.HandlerFunc(decHandler.HandleListScenarios))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/scenarios", requireAuth(requireAnalyticsRead(http.HandlerFunc(decHandler.HandleCreateScenario))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/scenarios/{scenario_id}/decision", requireAuth(requireTenantManage(http.HandlerFunc(decHandler.HandleDecideScenario))))
 	}
 
 	// Outer middleware order: RequestID -> Recovery -> Logging -> CORS -> Router.
