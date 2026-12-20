@@ -16,18 +16,20 @@ import { AnalystSection } from "./analyst-section";
 import { CommerceSection } from "./commerce-section";
 import { FinanceSection } from "./finance-section";
 import { ImportsSection } from "./imports-section";
+import { MLInsightsSection } from "./ml-insights-section";
 import { OverviewSection } from "./overview-section";
 import { ScenariosSection } from "./scenarios-section";
 
 type ThemeMode = "light" | "dark";
 type AuthMode = "signin" | "signup";
-type SectionId = "overview" | "commerce" | "finance" | "imports" | "scenarios" | "analyst";
+type SectionId = "overview" | "commerce" | "finance" | "imports" | "ml" | "scenarios" | "analyst";
 
 const NAV_TABS: Array<{ id: SectionId; label: string }> = [
   { id: "overview", label: "Overview" },
   { id: "commerce", label: "Commerce" },
   { id: "finance", label: "Finance" },
   { id: "imports", label: "Imports" },
+  { id: "ml", label: "ML Insights" },
   { id: "scenarios", label: "Scenarios" },
   { id: "analyst", label: "AI Analyst" },
 ];
@@ -499,6 +501,7 @@ export function DashboardShell() {
                   <FinanceSection tenant={tenantContext} startDate={startDate} endDate={endDate} />
                 ) : null}
                 {activeTab === "imports" ? <ImportsSection tenant={tenantContext} /> : null}
+                {activeTab === "ml" ? <MLInsightsSection tenant={tenantContext} /> : null}
                 {activeTab === "scenarios" ? <ScenariosSection tenant={tenantContext} /> : null}
                 {activeTab === "analyst" ? (
                   <AnalystSection tenant={tenantContext} startDate={startDate} endDate={endDate} />

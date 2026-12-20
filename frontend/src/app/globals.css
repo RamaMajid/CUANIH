@@ -314,6 +314,15 @@ textarea:disabled {
   gap: 16px;
 }
 
+.card-subtle {
+  padding: 16px;
+  background: var(--surface-subtle);
+}
+
+.chat-text {
+  margin: 0;
+}
+
 .card-header {
   display: flex;
   align-items: center;
@@ -340,6 +349,8 @@ textarea:disabled {
 
 .tablist {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   background: var(--surface-subtle);
   border: 1px solid var(--control-border);
   border-radius: 8px;
@@ -620,6 +631,22 @@ textarea:disabled {
 .chat-bubble.assistant {
   background: var(--surface-warm);
   border-color: var(--brand-secondary);
+}
+
+.chart-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.trend-svg {
+  width: 100%;
+  height: auto;
+  display: block;
 }
 
 .session-details,

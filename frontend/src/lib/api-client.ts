@@ -45,6 +45,190 @@ export interface Product {
   updated_at: string;
 }
 
+export interface Capabilities {
+  inventory: boolean;
+}
+
+export interface Customer {
+  id: string;
+  tenant_id: string;
+  display_name: string;
+  contact_info: string;
+  status: string;
+  created_at: string;
+}
+
+export interface Supplier {
+  id: string;
+  tenant_id: string;
+  display_name: string;
+  contact_info: string;
+  status: string;
+  created_at: string;
+}
+
+export interface PurchaseItem {
+  id: string;
+  purchase_id: string;
+  product_id: string;
+  quantity: string;
+  unit_cost: string;
+  line_total: string;
+}
+
+export interface Purchase {
+  id: string;
+  tenant_id: string;
+  supplier_id: string | null;
+  status: string;
+  occurred_at: string;
+  source_type: string;
+  total_amount: string;
+  currency_code: string;
+  created_by: string;
+  items?: PurchaseItem[];
+}
+
+export interface StockMovement {
+  id: string;
+  tenant_id: string;
+  product_id: string;
+  movement_type: string;
+  quantity_delta: string;
+  occurred_at: string;
+  source_type: string;
+  reference_id: string;
+  created_by: string;
+}
+
+export interface DemandForecastResponse {
+  tenant_id: string;
+  product_id: string;
+  dataset_version: string;
+  data_origin: string;
+  is_demo_or_synthetic: boolean;
+  status: "ok" | "insufficient_data" | "rejected_leakage";
+  model_version: string | null;
+  horizon_days: number;
+  observed_days: number;
+  coverage_ratio: number;
+  trend: {
+    direction: string;
+    recent_window_avg: number | null;
+    prior_window_avg: number | null;
+    change_percent: number | null;
+  };
+  evaluation: {
+    split_strategy: string;
+    train_days: number;
+    holdout_days: number;
+    baseline: { model_version: string; mae: number; rmse: number };
+    candidate: { model_version: string; mae: number; rmse: number };
+    selected_model: string;
+    selection_reason: string;
+  } | null;
+  forecast: Array<{
+    date: string;
+    predicted_quantity: number;
+    lower_bound: number;
+    upper_bound: number;
+  }>;
+  limitations: string[];
+}
+
+export interface StockoutRiskResponse {
+  tenant_id: string;
+  product_id: string;
+  status: "ok" | "capability_disabled" | "insufficient_data" | "rejected_leakage";
+  risk_level: "low" | "medium" | "high" | "unknown";
+  model_version: string | null;
+  on_hand_quantity: number;
+  projected_lead_time_demand: number | null;
+  days_of_supply: number | null;
+  reorder_point: number | null;
+  suggested_reorder_quantity: number | null;
+  requires_human_approval: boolean;
+  assumptions: string[];
+  limitations: string[];
+}
+
+export interface CashFlowForecastResponse {
+  tenant_id: string;
+  currency_code: string;
+  data_origin: string;
+  is_demo_or_synthetic: boolean;
+  status: "ok" | "insufficient_data" | "rejected_leakage";
+  model_version: string | null;
+  horizon_days: number;
+  observed_days: number;
+  coverage_ratio: number;
+  generated_at_utc: string;
+  projected_negative_balance_days: number | null;
+  evaluation: {
+    split_strategy: string;
+    train_days: number;
+    holdout_days: number;
+    baseline: { model_version: string; net_mae: number; net_rmse: number };
+    candidate: { model_version: string; net_mae: number; net_rmse: number };
+    selected_model: string;
+    selection_reason: string;
+  } | null;
+  forecast: Array<{
+    date: string;
+    predicted_income: number;
+    predicted_expense: number;
+    predicted_net: number;
+    net_lower_bound: number;
+    net_upper_bound: number;
+    projected_balance?: number | null;
+  }>;
+  limitations: string[];
+}
+
+export interface AnomalyCandidateItem {
+  transaction_id: string;
+  occurred_date: string;
+  account_id: string;
+  category_name: string;
+  direction: "income" | "expense";
+  amount: number;
+  reason_code: string;
+  peer_group: string;
+  peer_median: number;
+  robust_z_score?: number | null;
+  explanation?: string;
+}
+
+export interface AnomalyDetectionResponse {
+  tenant_id: string;
+  currency_code: string;
+  status: "ok" | "insufficient_data" | "rejected_leakage";
+  model_version: string;
+  review_status: string;
+  is_definitive_fraud_claim: boolean;
+  disclaimer: string;
+  evaluated_transactions: number;
+  candidates: AnomalyCandidateItem[];
+  limitations: string[];
+}
+
+export interface DriftEvaluateResponse {
+  tenant_id: string;
+  model_version_id: string;
+  feature_or_target_name: string;
+  severity: "insufficient_data" | "none" | "warning" | "critical";
+  psi: number | null;
+  mean_z_shift: number | null;
+  reference_missing_rate: number;
+  current_missing_rate: number;
+  missing_rate_delta: number;
+  reference_valid_count: number;
+  current_valid_count: number;
+  auto_promotion_blocked: boolean;
+  recommended_action: string;
+  evaluated_at_utc: string;
+}
+
 export interface SaleItem {
   id: string;
   product_id: string;
@@ -697,6 +881,169 @@ export function askAnalyst(
   },
 ): Promise<ApiResult<AnalystAskResponse>> {
   return requestCoreApi<AnalystAskResponse>(tenantPath(tenantId, "/analyst/ask"), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function updateCapabilities(tenantId: string, payload: Capabilities): Promise<ApiResult<Capabilities>> {
+  return requestCoreApi<Capabilities>(tenantPath(tenantId, "/capabilities"), {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export function listCustomers(tenantId: string): Promise<ApiResult<PageResponse<Customer>>> {
+  return requestCoreApi<PageResponse<Customer>>(tenantPath(tenantId, "/customers?limit=50"));
+}
+
+export function createCustomer(
+  tenantId: string,
+  payload: { display_name: string; contact_info: string },
+): Promise<ApiResult<Customer>> {
+  return requestCoreApi<Customer>(tenantPath(tenantId, "/customers"), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function listSuppliers(tenantId: string): Promise<ApiResult<PageResponse<Supplier>>> {
+  return requestCoreApi<PageResponse<Supplier>>(tenantPath(tenantId, "/suppliers?limit=50"));
+}
+
+export function createSupplier(
+  tenantId: string,
+  payload: { display_name: string; contact_info: string },
+): Promise<ApiResult<Supplier>> {
+  return requestCoreApi<Supplier>(tenantPath(tenantId, "/suppliers"), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function listPurchases(tenantId: string): Promise<ApiResult<PageResponse<Purchase>>> {
+  return requestCoreApi<PageResponse<Purchase>>(tenantPath(tenantId, "/purchases?limit=50"));
+}
+
+export function createPurchase(
+  tenantId: string,
+  payload: {
+    supplier_id?: string | null;
+    status: "completed";
+    source_type: "manual";
+    items: Array<{ product_id: string; quantity: string; unit_cost: string }>;
+  },
+): Promise<ApiResult<Purchase>> {
+  return requestCoreApi<Purchase>(tenantPath(tenantId, "/purchases"), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function listStockMovements(tenantId: string): Promise<ApiResult<PageResponse<StockMovement>>> {
+  return requestCoreApi<PageResponse<StockMovement>>(tenantPath(tenantId, "/stock-movements?limit=50"));
+}
+
+export function createStockMovement(
+  tenantId: string,
+  payload: {
+    product_id: string;
+    movement_type: "in" | "out" | "adjustment";
+    quantity_delta: string;
+    source_type: "manual";
+    reference_id: string;
+  },
+): Promise<ApiResult<StockMovement>> {
+  return requestCoreApi<StockMovement>(tenantPath(tenantId, "/stock-movements"), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function evaluateDemandForecast(
+  tenantId: string,
+  payload: {
+    product_id: string;
+    reference_date: string;
+    horizon_days: number;
+    data_origin: "production" | "imported" | "demo";
+    history: Array<{ date: string; quantity: number }>;
+  },
+): Promise<ApiResult<DemandForecastResponse>> {
+  return requestCoreApi<DemandForecastResponse>(tenantPath(tenantId, "/intelligence/demand-forecast"), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function evaluateStockoutRisk(
+  tenantId: string,
+  payload: {
+    product_id: string;
+    reference_date: string;
+    inventory_capability_enabled: boolean;
+    on_hand_quantity: number;
+    lead_time_days: number;
+    data_origin: "production" | "imported" | "demo";
+    history: Array<{ date: string; quantity: number }>;
+  },
+): Promise<ApiResult<StockoutRiskResponse>> {
+  return requestCoreApi<StockoutRiskResponse>(tenantPath(tenantId, "/intelligence/stockout-risk"), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function evaluateCashFlowForecast(
+  tenantId: string,
+  payload: {
+    currency_code: string;
+    reference_date: string;
+    horizon_days: number;
+    opening_balance?: number;
+    data_origin: "production" | "imported" | "demo";
+    history: Array<{ date: string; income: number; expense: number }>;
+  },
+): Promise<ApiResult<CashFlowForecastResponse>> {
+  return requestCoreApi<CashFlowForecastResponse>(tenantPath(tenantId, "/intelligence/cashflow-forecast"), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function evaluateAnomalyCandidates(
+  tenantId: string,
+  payload: {
+    currency_code: string;
+    reference_date: string;
+    data_origin: "production" | "imported" | "demo";
+    transactions: Array<{
+      transaction_id: string;
+      occurred_date: string;
+      account_id: string;
+      category_name: string;
+      direction: "income" | "expense";
+      amount: number;
+    }>;
+  },
+): Promise<ApiResult<AnomalyDetectionResponse>> {
+  return requestCoreApi<AnomalyDetectionResponse>(tenantPath(tenantId, "/intelligence/anomaly-candidates"), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function evaluateDrift(
+  tenantId: string,
+  payload: {
+    model_version_id: string;
+    feature_or_target_name: string;
+    reference_values: number[];
+    current_values: number[];
+    min_samples?: number;
+  },
+): Promise<ApiResult<DriftEvaluateResponse>> {
+  return requestCoreApi<DriftEvaluateResponse>(tenantPath(tenantId, "/intelligence/drift-evaluate"), {
     method: "POST",
     body: payload,
   });
