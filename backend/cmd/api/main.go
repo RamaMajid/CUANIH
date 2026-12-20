@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/analyst"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/commerce"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/dataeng"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/decisions"
@@ -68,6 +69,8 @@ func run(logger *slog.Logger) error {
 		Finance:        finance.NewPostgresRepository(pool),
 		DataEng:        dataeng.NewPostgresRepository(pool),
 		Decisions:      decisions.NewPostgresRepository(pool),
+		Analyst:        analyst.NewPostgresRepository(pool),
+		AnalystLLM:     analyst.NewOllamaClient(cfg.OllamaBaseURL, cfg.OllamaModel),
 		Auditor:        audit.NewPostgresWriter(pool),
 		AllowedOrigins: cfg.AllowedOrigins,
 	})
