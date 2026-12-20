@@ -17,6 +17,7 @@ import {
   listFinanceTransactions,
   reverseFinanceTransaction,
   TenantContextResponse,
+  updateFinanceAccount,
 } from "@/lib/api-client";
 import { downloadCsvFile } from "@/lib/csv-export";
 
@@ -57,6 +58,14 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
   const [txPage, setTxPage] = useState(1);
   const [reversingId, setReversingId] = useState<string | null>(null);
   const TX_PAGE_SIZE = 10;
+
+  // Inline edit state for financial accounts
+  const [editingAccount, setEditingAccount] = useState<{
+    id: string;
+    name: string;
+    account_type: string;
+  } | null>(null);
+  const [savingEditAccount, setSavingEditAccount] = useState(false);
 
   const loadFinance = useCallback(async () => {
     setLoading(true);
@@ -189,6 +198,41 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
       kind: "success",
       text: `Created offsetting ${res.data.direction} reversal entry for ${res.data.amount} ${res.data.currency_code}.`,
     });
+    await loadFinance();
+  }
+
+  async function handleSaveEditAccount(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!editingAccount) return;
+    setFeedback(null);
+    if (!editingAccount.name.trim()) {
+      setFeedback({ kind: "error", text: "Account name cannot be empty." });
+      return;
+    }
+    setSavingEditAccount(true);
+    const res = await updateFinanceAccount(tenant.tenant_id, editingAccount.id, {
+      name: editingAccount.name.trim(),
+      account_type: editingAccount.account_type,
+    });
+    setSavingEditAccount(false);
+    if (!res.ok) {
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+    setEditingAccount(null);
+    setFeedback({ kind: "success", text: `Updated account "${res.data.name}".` });
+    await loadFinance();
+  }
+
+  async function handleToggleAccountStatus(account: FinanceAccount) {
+    setFeedback(null);
+    const nextStatus: "active" | "archived" = account.status === "archived" ? "active" : "archived";
+    const res = await updateFinanceAccount(tenant.tenant_id, account.id, { status: nextStatus });
+    if (!res.ok) {
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+    setFeedback({ kind: "success", text: `Updated account "${account.name}" to ${nextStatus}.` });
     await loadFinance();
   }
 
@@ -342,21 +386,57 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
                   <th className="num">Period Income</th>
                   <th className="num">Period Expense</th>
                   <th className="num">Closing Balance</th>
+                  {canWrite ? <th>Action</th> : null}
                 </tr>
               </thead>
               <tbody>
-                {summary.reconciliation.accounts.map((a) => (
-                  <tr key={a.account_id}>
-                    <td>{a.account_name}</td>
-                    <td>
-                      <span className="status-pill status-idle">{a.account_type}</span>
-                    </td>
-                    <td className="num">{a.opening_for_period}</td>
-                    <td className="num">{a.period_income}</td>
-                    <td className="num">{a.period_expense}</td>
-                    <td className="num">{a.closing_balance}</td>
-                  </tr>
-                ))}
+                {summary.reconciliation.accounts.map((a) => {
+                  const fullAcc = accounts.find((item) => item.id === a.account_id);
+                  const isArchived = fullAcc?.status === "archived";
+                  return (
+                    <tr key={a.account_id}>
+                      <td>
+                        <div>{a.account_name}</div>
+                        {isArchived ? <span className="status-pill status-idle">ARCHIVED</span> : null}
+                      </td>
+                      <td>
+                        <span className="status-pill status-idle">{a.account_type}</span>
+                      </td>
+                      <td className="num">{a.opening_for_period}</td>
+                      <td className="num">{a.period_income}</td>
+                      <td className="num">{a.period_expense}</td>
+                      <td className="num">{a.closing_balance}</td>
+                      {canWrite ? (
+                        <td>
+                          <div className="action-row">
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() =>
+                                setEditingAccount({
+                                  id: a.account_id,
+                                  name: a.account_name,
+                                  account_type: a.account_type,
+                                })
+                              }
+                            >
+                              Edit
+                            </button>
+                            {fullAcc ? (
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => void handleToggleAccountStatus(fullAcc)}
+                              >
+                                {isArchived ? "Restore" : "Archive"}
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                      ) : null}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -365,6 +445,50 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
             No financial accounts configured yet. Add an account and category below to start recording cash flow.
           </div>
         )}
+
+        {editingAccount ? (
+          <form className="form-stack" onSubmit={handleSaveEditAccount} noValidate>
+            <div className="card-header">
+              <h4>Edit Financial Account</h4>
+              <button type="button" className="btn-secondary" onClick={() => setEditingAccount(null)}>
+                Cancel
+              </button>
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="edit-acc-name">Account Name</label>
+                <input
+                  id="edit-acc-name"
+                  type="text"
+                  value={editingAccount.name}
+                  onChange={(e) => setEditingAccount({ ...editingAccount, name: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="edit-acc-type">Account Type</label>
+                <select
+                  id="edit-acc-type"
+                  value={editingAccount.account_type}
+                  onChange={(e) => setEditingAccount({ ...editingAccount, account_type: e.target.value })}
+                >
+                  <option value="cash">Cash</option>
+                  <option value="bank">Bank</option>
+                  <option value="ewallet">E-Wallet</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+            </div>
+            <div className="action-row">
+              <button type="submit" className="btn-primary" disabled={savingEditAccount}>
+                {savingEditAccount ? "Saving..." : "Save Account Changes"}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setEditingAccount(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : null}
       </article>
 
       <div className="split-layout">

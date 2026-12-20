@@ -55,12 +55,12 @@ Semantic colors (`--success`, `--warning`, `--danger`, `--info`, `--neutral`) re
 
 ## Application Views & Key Components
 
-- **Minimal Authentication (`/` when signed out):** Centered warm-glass card with Concept A logo, segmented Sign In / Create Account tabs (clearing credentials when switching modes), inline password visibility toggle (`src/components/ui/password-field.tsx`), and light/dark switch.
-- **Sculpted 3-Zone Header (`src/components/dashboard/dashboard-shell.tsx`):** Concept A logo on the left, dark rounded navigation dock in the center (`Overview`, `Commerce`, `Finance`, `Imports`, `ML Insights`, `Scenarios`, `AI Analyst`) with full keyboard arrow/Home/End navigation, and a right-hand Profile & Settings trigger opening an airy dropdown (user identity, role badge, business switcher, theme toggle, session diagnostics link, sign out).
+- **Minimal Authentication (`/` when signed out & `/reset-password`):** Centered warm-glass card with Concept A logo, segmented Sign In / Create Account tabs (clearing credentials when switching modes), Forgot Password request flow & `/reset-password` page, optional email verification, inline password visibility toggle (`src/components/ui/password-field.tsx`), and light/dark switch.
+- **Sculpted 3-Zone Header (`src/components/dashboard/dashboard-shell.tsx`):** Concept A logo on the left, dark rounded navigation dock in the center (`Overview`, `Commerce`, `Finance`, `Imports`, `ML Insights`, `Scenarios`, `AI Analyst`) with full keyboard arrow/Home/End navigation, and a right-hand Profile & Settings trigger opening an airy dropdown (user identity, role badge, business switcher, theme toggle, New Business workspace creation, owner-only Team & Role Access and Backup & Recovery panels, session diagnostics link, sign out).
 - **Dashboard Sections (`src/components/dashboard/`):**
   - `overview-section.tsx` — 12-column KPI Bento grid, live SVG `TrendChart`, quick actions, and 2x2 plain-language metric explanations with collapsed technical formula disclosures.
-  - `commerce-section.tsx` — Catalog & Sales, Customers & Suppliers, Purchases, and optional Inventory Tracking toggle.
-  - `finance-section.tsx` — KPI summary strip, reconciled account balances, transaction ledger, and account/category setup.
+  - `commerce-section.tsx` — Catalog & Sales (with search, filter, pagination, inline edit, archive/restore, and safe CSV export), Customers & Suppliers (with inline edit & archive/restore), Purchases, and optional Inventory Tracking toggle.
+  - `finance-section.tsx` — KPI summary strip, reconciled account balances (with inline account edit & archive/restore), searchable/paginated transaction ledger with immutable reversal & CSV export, and account/category setup.
   - `imports-section.tsx` — Duplicate-safe CSV uploader, row-level error inspector, and saved dataset viewer.
   - `ml-insights-section.tsx` — 7-day demand forecast, stockout risk, 14-day cash-flow forecast, unusual transaction review, and business pattern shift monitoring.
   - `scenarios-section.tsx` — What-if scenario creation, feasibility indicators, and owner approval controls.

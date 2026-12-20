@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/analyst"
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/backup"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/commerce"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/dataeng"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/decisions"
@@ -37,8 +38,10 @@ type ServerDeps struct {
 	Analyst          analyst.Repository
 	AnalystLLM       analyst.LLMClient
 	MLBridge         mlbridge.Client
+	Backup           backup.Repository
 	Auditor          audit.Writer
 	AllowedOrigins   []string
+	RedisURL         string
 	RateLimitGeneral int
 	RateLimitHeavy   int
 }
@@ -69,6 +72,18 @@ func NewHandler(deps ServerDeps) http.Handler {
 	metrics := httpx.NewOperationalMetrics()
 	generalLimiter := httpx.NewRateLimiter(deps.RateLimitGeneral, time.Minute)
 	heavyLimiter := httpx.NewRateLimiter(deps.RateLimitHeavy, time.Minute)
+	if deps.RedisURL != "" {
+		if genStore, err := httpx.NewRedisRateLimitStore(deps.RedisURL, "cuanih:rl:general"); err == nil {
+			generalLimiter.WithStore(genStore)
+		} else {
+			logger.Warn("redis rate limiter disabled for general tier; using in-memory store", slog.String("error", err.Error()))
+		}
+		if heavyStore, err := httpx.NewRedisRateLimitStore(deps.RedisURL, "cuanih:rl:heavy"); err == nil {
+			heavyLimiter.WithStore(heavyStore)
+		} else {
+			logger.Warn("redis rate limiter disabled for heavy tier; using in-memory store", slog.String("error", err.Error()))
+		}
+	}
 	limitHeavy := heavyLimiter.Middleware
 	idHandler := identity.NewHandler(deps.Identity, logger)
 	requireAuth := auth.RequireAuth(deps.Verifier)
@@ -225,6 +240,12 @@ func NewHandler(deps ServerDeps) http.Handler {
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/drift-evaluate", limitHeavy(requireAuth(requireAnalyticsRead(mlHandler.ForwardTo("drift_evaluate", "/api/v1/modelops/drift/evaluate")))))
 		mux.Handle("GET /api/v1/tenants/{tenant_id}/intelligence/model-versions", requireAuth(requireAnalyticsRead(http.HandlerFunc(mlHandler.HandleListModelVersions))))
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/intelligence/model-versions/{version_id}/rollback", limitHeavy(requireAuth(requireTenantManage(http.HandlerFunc(mlHandler.HandleRollbackModelVersion)))))
+	}
+
+	if deps.Backup != nil {
+		bkpHandler := backup.NewHandler(deps.Backup, deps.Auditor, logger)
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/backup/export", limitHeavy(requireAuth(requireTenantManage(http.HandlerFunc(bkpHandler.HandleExport)))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/backup/restore", limitHeavy(requireAuth(requireTenantManage(http.HandlerFunc(bkpHandler.HandleRestore)))))
 	}
 
 	// Outer middleware order: RequestID -> Recovery -> SecurityHeaders -> Metrics -> Logging -> RateLimit -> CORS -> Router.

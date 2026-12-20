@@ -34,6 +34,47 @@ function resolveTrustedOrigins(baseURL: string): string[] {
   return Array.from(new Set([baseURL, ...configured]));
 }
 
+async function deliverAuthEmail(payload: {
+  kind: "password_reset" | "email_verification";
+  to: string;
+  url: string;
+}): Promise<void> {
+  const webhookURL = (process.env.AUTH_EMAIL_WEBHOOK_URL ?? "").trim();
+  if (webhookURL) {
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      const webhookToken = (process.env.AUTH_EMAIL_WEBHOOK_TOKEN ?? "").trim();
+      if (webhookToken) {
+        headers.Authorization = `Bearer ${webhookToken}`;
+      }
+      await fetch(webhookURL, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          app: "CUANIH",
+          kind: payload.kind,
+          to: payload.to,
+          url: payload.url,
+          sentAtUtc: new Date().toISOString(),
+        }),
+      });
+      return;
+    } catch (err) {
+      console.error("[CUANIH Auth] Failed to deliver auth email via webhook:", err);
+    }
+  }
+
+  // Local-first fallback: never expose reset/verification tokens in HTTP responses.
+  // In non-production local environments, operators can read the link from the server terminal.
+  if (process.env.NODE_ENV !== "production") {
+    console.info(`[CUANIH Local Auth] ${payload.kind} link for ${payload.to}: ${payload.url}`);
+  } else {
+    console.warn(
+      `[CUANIH Auth] ${payload.kind} requested for ${payload.to}, but AUTH_EMAIL_WEBHOOK_URL is not configured.`,
+    );
+  }
+}
+
 const globalForPg = globalThis as unknown as {
   cuanihAuthPool?: Pool;
 };
@@ -54,6 +95,7 @@ const baseURL = resolveBaseURL();
 const jwtIssuer = (process.env.JWT_ISSUER ?? baseURL).trim();
 const jwtAudience = (process.env.JWT_AUDIENCE ?? DEFAULT_JWT_AUDIENCE).trim();
 const useSecureCookies = baseURL.startsWith("https://");
+const requireEmailVerification = (process.env.AUTH_REQUIRE_EMAIL_VERIFICATION ?? "").trim().toLowerCase() === "true";
 
 export const auth = betterAuth({
   appName: "CUANIH",
@@ -65,6 +107,25 @@ export const auth = betterAuth({
     enabled: true,
     minPasswordLength: 8,
     maxPasswordLength: 128,
+    requireEmailVerification,
+    async sendResetPassword({ user, url }) {
+      await deliverAuthEmail({
+        kind: "password_reset",
+        to: user.email,
+        url,
+      });
+    },
+  },
+  emailVerification: {
+    sendOnSignUp: requireEmailVerification,
+    autoSignInAfterVerification: true,
+    async sendVerificationEmail({ user, url }) {
+      await deliverAuthEmail({
+        kind: "email_verification",
+        to: user.email,
+        url,
+      });
+    },
   },
   session: {
     expiresIn: 60 * 60 * 24 * 7,
@@ -77,6 +138,8 @@ export const auth = betterAuth({
     customRules: {
       "/sign-in/email": { window: 60, max: 5 },
       "/sign-up/email": { window: 60, max: 3 },
+      "/request-password-reset": { window: 60, max: 3 },
+      "/reset-password": { window: 60, max: 5 },
     },
   },
   advanced: {
@@ -114,4 +177,3 @@ export const auth = betterAuth({
 });
 
 export type AuthSession = typeof auth.$Infer.Session;
-
