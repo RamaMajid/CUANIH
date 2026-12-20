@@ -100,7 +100,7 @@ export function ScenariosSection({ tenant }: ScenariosSectionProps) {
 
   return (
     <section aria-labelledby="scenarios-heading" className="main-grid">
-      <div className="provenance-strip" role="note">
+      <div className="provenance-strip cascade-reveal reveal-0" role="note">
         <strong>Human Approval Gate:</strong>
         <span className="status-pill status-info">ESTIMATE / FORECAST ONLY</span>
         <span>
@@ -122,7 +122,7 @@ export function ScenariosSection({ tenant }: ScenariosSectionProps) {
       ) : null}
 
       <div className="split-layout">
-        <article className="card">
+        <article className="card cascade-reveal reveal-1">
           <div className="card-header">
             <h2 id="scenarios-heading">Decision Scenarios ({scenarios.length})</h2>
             <span className={canApprove ? "status-pill status-active" : "status-pill status-idle"}>
@@ -143,7 +143,7 @@ export function ScenariosSection({ tenant }: ScenariosSectionProps) {
               {scenarios.map((sc) => {
                 const feasible = sc.latest_result?.status === "feasible";
                 return (
-                  <div key={sc.id} className="card card-subtle">
+                  <div key={sc.id} className="def-card">
                     <div className="card-header">
                       <div>
                         <h3>{sc.name}</h3>
@@ -176,7 +176,7 @@ export function ScenariosSection({ tenant }: ScenariosSectionProps) {
                     ) : null}
 
                     <div className="action-row">
-                      <span className="status-pill status-idle">AUTONOMOUS EXECUTION BLOCKED</span>
+                      <span className="status-pill status-idle">Autonomous Execution Blocked</span>
                       {canApprove && sc.approval_status === "pending_approval" ? (
                         <>
                           <button
@@ -204,7 +204,7 @@ export function ScenariosSection({ tenant }: ScenariosSectionProps) {
           )}
         </article>
 
-        <article className="card">
+        <article className="card card-dense cascade-reveal reveal-2">
           <div className="card-header">
             <h3>Create What-If Scenario</h3>
             <span className="status-pill status-info">ESTIMATE</span>
@@ -305,4 +305,3 @@ export function ScenariosSection({ tenant }: ScenariosSectionProps) {
     </section>
   );
 }
-
