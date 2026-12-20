@@ -56,7 +56,13 @@ export function ImportsSection({ tenant }: ImportsSectionProps) {
   }, [tenant.tenant_id]);
 
   useEffect(() => {
-    void loadImports();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadImports();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadImports]);
 
   async function inspectErrors(importId: string) {

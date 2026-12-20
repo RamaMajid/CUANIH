@@ -98,4 +98,3 @@ func TestManagementHandler_ProtectsLastOwnerAndRejectsUnknownEmail(t *testing.T)
 		t.Fatalf("expected 409 LAST_OWNER_REQUIRED, got %d (%s)", recUpd.Code, recUpd.Body.String())
 	}
 }
-

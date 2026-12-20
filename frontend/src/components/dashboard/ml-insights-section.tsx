@@ -59,17 +59,15 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
 
   const loadOperationalData = useCallback(async () => {
     setLoadingSource(true);
-    const [pRes, sRes, tRes, mvRes] = await Promise.all([
+    const [pRes, sRes, tRes] = await Promise.all([
       listProducts(tenant.tenant_id),
       listSales(tenant.tenant_id),
       listFinanceTransactions(tenant.tenant_id),
-      listModelVersions(tenant.tenant_id),
     ]);
     const prodItems = pRes.ok ? pRes.data.items : [];
     setProducts(prodItems);
     setSales(sRes.ok ? sRes.data.items : []);
     setTransactions(tRes.ok ? tRes.data.items : []);
-    setModelVersions(mvRes.ok ? mvRes.data : []);
     if (prodItems.length > 0 && !selectedProductId) {
       setSelectedProductId(prodItems[0].id);
     }
@@ -77,7 +75,13 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
   }, [tenant.tenant_id, selectedProductId]);
 
   useEffect(() => {
-    void loadOperationalData();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadOperationalData();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadOperationalData]);
 
   const dailyDemandHistory = useMemo(() => {
@@ -145,7 +149,7 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
     const refVals = sortedAmounts.slice(0, mid);
     const curVals = sortedAmounts.slice(mid);
 
-    const [dRes, stRes, cfRes, anRes, drRes] = await Promise.all([
+    const [dRes, stRes, cfRes, anRes, drRes, mvRes] = await Promise.all([
       evaluateDemandForecast(tenant.tenant_id, {
         product_id: targetProd,
         reference_date: refDate,
@@ -182,6 +186,7 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
         current_values: curVals.length > 0 ? curVals : [0],
         min_samples: 10,
       }),
+      listModelVersions(tenant.tenant_id),
     ]);
 
     setRunning(false);
@@ -196,6 +201,7 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
     setCashflowRes(cfRes.ok ? cfRes.data : null);
     setAnomalyRes(anRes.ok ? anRes.data : null);
     setDriftRes(drRes.ok ? drRes.data : null);
+    setModelVersions(mvRes.ok ? mvRes.data : []);
   }
 
   const demandChartPoints: ChartDataPoint[] = useMemo(() => {

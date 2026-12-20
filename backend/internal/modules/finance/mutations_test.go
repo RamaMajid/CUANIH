@@ -70,4 +70,3 @@ func TestFinanceMutationHandler_ReverseAndPreventDoubleReversal(t *testing.T) {
 		t.Fatalf("expected 409 ALREADY_REVERSED, got %d (%s)", rec2.Code, rec2.Body.String())
 	}
 }
-

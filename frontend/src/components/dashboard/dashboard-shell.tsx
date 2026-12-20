@@ -89,8 +89,9 @@ export function DashboardShell() {
 
   useEffect(() => {
     const initial = readStoredTheme();
-    setTheme(initial);
     applyTheme(initial);
+    const id = window.requestAnimationFrame(() => setTheme(initial));
+    return () => window.cancelAnimationFrame(id);
   }, []);
 
   useEffect(() => {
@@ -184,14 +185,21 @@ export function DashboardShell() {
   }, [loadTenantWorkspace]);
 
   useEffect(() => {
-    if (session) {
-      void loadIdentity();
-    } else {
-      setMe(null);
-      setTenantContext(null);
-      setSelectedTenantId("");
-      setMenuOpen(false);
-    }
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (session) {
+        void loadIdentity();
+      } else {
+        setMe(null);
+        setTenantContext(null);
+        setSelectedTenantId("");
+        setMenuOpen(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [session, loadIdentity]);
 
   function handleAuthTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {

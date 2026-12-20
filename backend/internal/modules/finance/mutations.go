@@ -307,4 +307,3 @@ func (h *MutationHandler) recordAudit(ctx context.Context, tenantID uuid.UUID, a
 		h.logger.ErrorContext(ctx, "failed to record finance mutation audit", slog.String("error", err.Error()))
 	}
 }
-
