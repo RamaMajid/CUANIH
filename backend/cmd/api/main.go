@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/analyst"
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/backup"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/commerce"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/dataeng"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/decisions"
@@ -73,8 +74,10 @@ func run(logger *slog.Logger) error {
 		Analyst:          analyst.NewPostgresRepository(pool),
 		AnalystLLM:       analyst.NewOllamaClient(cfg.OllamaBaseURL, cfg.OllamaModel),
 		MLBridge:         mlbridge.NewHTTPClient(cfg.MLEngineURL, 10*time.Second).WithInternalToken(cfg.MLEngineInternalToken),
+		Backup:           backup.NewPostgresRepository(pool),
 		Auditor:          audit.NewPostgresWriter(pool),
 		AllowedOrigins:   cfg.AllowedOrigins,
+		RedisURL:         cfg.RedisURL,
 		RateLimitGeneral: cfg.RateLimitGeneral,
 		RateLimitHeavy:   cfg.RateLimitHeavy,
 	})

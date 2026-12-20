@@ -1209,3 +1209,60 @@ export function rollbackModelVersion(
     },
   );
 }
+
+// ---------- Owner-Only Tenant Backup & Restore ----------
+
+export interface BackupSnapshotCounts {
+  products: number;
+  customers: number;
+  suppliers: number;
+  finance_accounts: number;
+  finance_categories: number;
+  finance_transactions: number;
+}
+
+export interface TenantBackupSnapshot {
+  schema_version: string;
+  exported_at_utc: string;
+  tenant_id: string;
+  tenant_name: string;
+  checksum_sha256: string;
+  counts: BackupSnapshotCounts;
+  data: {
+    products: Array<Record<string, unknown>>;
+    customers: Array<Record<string, unknown>>;
+    suppliers: Array<Record<string, unknown>>;
+    finance_accounts: Array<Record<string, unknown>>;
+    finance_categories: Array<Record<string, unknown>>;
+    finance_transactions: Array<Record<string, unknown>>;
+  };
+}
+
+export interface BackupRestoreResult {
+  dry_run: boolean;
+  verified: boolean;
+  schema_version: string;
+  snapshot_total: BackupSnapshotCounts;
+  inserted: BackupSnapshotCounts;
+  skipped: BackupSnapshotCounts;
+}
+
+export function exportTenantBackup(tenantId: string): Promise<ApiResult<TenantBackupSnapshot>> {
+  return requestCoreApi<TenantBackupSnapshot>(tenantPath(tenantId, "/backup/export"));
+}
+
+export function restoreTenantBackup(
+  tenantId: string,
+  snapshot: TenantBackupSnapshot,
+  dryRun: boolean,
+  confirmed: boolean,
+): Promise<ApiResult<BackupRestoreResult>> {
+  return requestCoreApi<BackupRestoreResult>(tenantPath(tenantId, "/backup/restore"), {
+    method: "POST",
+    body: {
+      snapshot,
+      dry_run: dryRun,
+      confirmed,
+    },
+  });
+}

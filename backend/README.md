@@ -16,7 +16,8 @@ Modular-monolith HTTP API written in **Go 1.23**, serving as the authoritative t
   - `decisions` — what-if scenarios, feasibility tracking, and owner approval gates (autonomous execution blocked)
   - `analyst` — allowlisted read-only tool execution, prompt-injection guards, optional Ollama adapter, and deterministic fallback
   - `mlbridge` — authenticated, tenant-scoped HTTP bridge forwarding verified operational data to the Python ML Engine
-- **Security & Observability:** Request IDs, structured JSON logging, OWASP security headers, CORS allowlist, audit event recording, `/health`, and Prometheus `/metrics`.
+  - `backup` — owner-only tenant JSON snapshot export (`SHA-256` sealed) and dry-run/confirmed non-destructive merge restore
+- **Security & Observability:** Request IDs, structured JSON logging, OWASP security headers, CORS allowlist, per-IP fixed-window rate limiting (optional Redis store via `REDIS_URL` with automatic in-memory fallback), audit event recording, `/health`, and Prometheus `/metrics`.
 
 ---
 

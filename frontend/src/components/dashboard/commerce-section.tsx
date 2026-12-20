@@ -102,6 +102,31 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
   const [prodPage, setProdPage] = useState(1);
   const PAGE_SIZE = 8;
 
+  // Inline edit state for products, customers, and suppliers
+  const [editingProd, setEditingProd] = useState<{
+    id: string;
+    name: string;
+    category: string;
+    sku: string;
+    unit_of_measure: string;
+    default_price: string;
+  } | null>(null);
+  const [savingEditProd, setSavingEditProd] = useState(false);
+
+  const [editingCust, setEditingCust] = useState<{
+    id: string;
+    display_name: string;
+    contact_info: string;
+  } | null>(null);
+  const [savingEditCust, setSavingEditCust] = useState(false);
+
+  const [editingSup, setEditingSup] = useState<{
+    id: string;
+    display_name: string;
+    contact_info: string;
+  } | null>(null);
+  const [savingEditSup, setSavingEditSup] = useState(false);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -396,6 +421,78 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
     await loadData();
   }
 
+  async function handleSaveEditProduct(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!editingProd) return;
+    setFeedback(null);
+    if (!editingProd.name.trim() || !editingProd.default_price.trim()) {
+      setFeedback({ kind: "error", text: "Product name and default price are required." });
+      return;
+    }
+    setSavingEditProd(true);
+    const res = await updateProduct(tenant.tenant_id, editingProd.id, {
+      name: editingProd.name.trim(),
+      category: editingProd.category.trim(),
+      sku: editingProd.sku.trim(),
+      unit_of_measure: editingProd.unit_of_measure.trim() || "pcs",
+      default_price: editingProd.default_price.trim(),
+    });
+    setSavingEditProd(false);
+    if (!res.ok) {
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+    setEditingProd(null);
+    setFeedback({ kind: "success", text: `Saved changes to "${res.data.name}".` });
+    await loadData();
+  }
+
+  async function handleSaveEditCustomer(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!editingCust) return;
+    setFeedback(null);
+    if (!editingCust.display_name.trim()) {
+      setFeedback({ kind: "error", text: "Customer name cannot be empty." });
+      return;
+    }
+    setSavingEditCust(true);
+    const res = await updateCustomer(tenant.tenant_id, editingCust.id, {
+      display_name: editingCust.display_name.trim(),
+      contact_info: editingCust.contact_info.trim(),
+    });
+    setSavingEditCust(false);
+    if (!res.ok) {
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+    setEditingCust(null);
+    setFeedback({ kind: "success", text: `Saved changes to customer "${res.data.display_name}".` });
+    await loadData();
+  }
+
+  async function handleSaveEditSupplier(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!editingSup) return;
+    setFeedback(null);
+    if (!editingSup.display_name.trim()) {
+      setFeedback({ kind: "error", text: "Supplier name cannot be empty." });
+      return;
+    }
+    setSavingEditSup(true);
+    const res = await updateSupplier(tenant.tenant_id, editingSup.id, {
+      display_name: editingSup.display_name.trim(),
+      contact_info: editingSup.contact_info.trim(),
+    });
+    setSavingEditSup(false);
+    if (!res.ok) {
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+    setEditingSup(null);
+    setFeedback({ kind: "success", text: `Saved changes to supplier "${res.data.display_name}".` });
+    await loadData();
+  }
+
   const filteredProducts = useMemo(() => {
     const q = prodSearch.trim().toLowerCase();
     return products.filter((p) => {
@@ -575,13 +672,31 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                             <td className="num">{p.default_price}</td>
                             {canWrite ? (
                               <td>
-                                <button
-                                  type="button"
-                                  className="btn-secondary"
-                                  onClick={() => void handleToggleProductStatus(p)}
-                                >
-                                  {p.status === "archived" ? "Restore" : "Archive"}
-                                </button>
+                                <div className="action-row">
+                                  <button
+                                    type="button"
+                                    className="btn-secondary"
+                                    onClick={() =>
+                                      setEditingProd({
+                                        id: p.id,
+                                        name: p.name,
+                                        category: p.category,
+                                        sku: p.sku ?? "",
+                                        unit_of_measure: p.unit_of_measure,
+                                        default_price: p.default_price,
+                                      })
+                                    }
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary"
+                                    onClick={() => void handleToggleProductStatus(p)}
+                                  >
+                                    {p.status === "archived" ? "Restore" : "Archive"}
+                                  </button>
+                                </div>
                               </td>
                             ) : null}
                           </tr>
@@ -613,6 +728,79 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                         </button>
                       </div>
                     </div>
+                  ) : null}
+
+                  {editingProd ? (
+                    <form className="form-stack" onSubmit={handleSaveEditProduct} noValidate>
+                      <div className="card-header">
+                        <h4>Edit Catalog Item</h4>
+                        <button type="button" className="btn-secondary" onClick={() => setEditingProd(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                      <div className="form-row">
+                        <div className="field">
+                          <label htmlFor="edit-prod-name">Name</label>
+                          <input
+                            id="edit-prod-name"
+                            type="text"
+                            value={editingProd.name}
+                            onChange={(e) => setEditingProd({ ...editingProd, name: e.target.value })}
+                            required
+                          />
+                        </div>
+                        <div className="field">
+                          <label htmlFor="edit-prod-category">Category</label>
+                          <input
+                            id="edit-prod-category"
+                            type="text"
+                            value={editingProd.category}
+                            onChange={(e) => setEditingProd({ ...editingProd, category: e.target.value })}
+                          />
+                        </div>
+                      </div>
+                      <div className="form-row">
+                        <div className="field">
+                          <label htmlFor="edit-prod-sku">SKU (Optional)</label>
+                          <input
+                            id="edit-prod-sku"
+                            type="text"
+                            className="mono"
+                            value={editingProd.sku}
+                            onChange={(e) => setEditingProd({ ...editingProd, sku: e.target.value })}
+                          />
+                        </div>
+                        <div className="field">
+                          <label htmlFor="edit-prod-unit">Unit</label>
+                          <input
+                            id="edit-prod-unit"
+                            type="text"
+                            value={editingProd.unit_of_measure}
+                            onChange={(e) => setEditingProd({ ...editingProd, unit_of_measure: e.target.value })}
+                          />
+                        </div>
+                        <div className="field">
+                          <label htmlFor="edit-prod-price">Default Price ({tenant.currency})</label>
+                          <input
+                            id="edit-prod-price"
+                            type="text"
+                            inputMode="decimal"
+                            className="mono"
+                            value={editingProd.default_price}
+                            onChange={(e) => setEditingProd({ ...editingProd, default_price: e.target.value })}
+                            required
+                          />
+                        </div>
+                      </div>
+                      <div className="action-row">
+                        <button type="submit" className="btn-primary" disabled={savingEditProd}>
+                          {savingEditProd ? "Saving..." : "Save Product Changes"}
+                        </button>
+                        <button type="button" className="btn-secondary" onClick={() => setEditingProd(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
                   ) : null}
                 </>
               )}
@@ -861,13 +1049,28 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                         </td>
                         {canWrite ? (
                           <td>
-                            <button
-                              type="button"
-                              className="btn-secondary"
-                              onClick={() => void handleToggleCustomerStatus(c)}
-                            >
-                              {c.status === "archived" ? "Restore" : "Archive"}
-                            </button>
+                            <div className="action-row">
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() =>
+                                  setEditingCust({
+                                    id: c.id,
+                                    display_name: c.display_name,
+                                    contact_info: c.contact_info || "",
+                                  })
+                                }
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => void handleToggleCustomerStatus(c)}
+                              >
+                                {c.status === "archived" ? "Restore" : "Archive"}
+                              </button>
+                            </div>
                           </td>
                         ) : null}
                       </tr>
@@ -876,6 +1079,46 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                 </table>
               </div>
             )}
+
+            {editingCust ? (
+              <form className="form-stack" onSubmit={handleSaveEditCustomer} noValidate>
+                <div className="card-header">
+                  <h4>Edit Customer</h4>
+                  <button type="button" className="btn-secondary" onClick={() => setEditingCust(null)}>
+                    Cancel
+                  </button>
+                </div>
+                <div className="form-row">
+                  <div className="field">
+                    <label htmlFor="edit-cust-name">Customer Name</label>
+                    <input
+                      id="edit-cust-name"
+                      type="text"
+                      value={editingCust.display_name}
+                      onChange={(e) => setEditingCust({ ...editingCust, display_name: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="edit-cust-contact">Contact</label>
+                    <input
+                      id="edit-cust-contact"
+                      type="text"
+                      value={editingCust.contact_info}
+                      onChange={(e) => setEditingCust({ ...editingCust, contact_info: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="action-row">
+                  <button type="submit" className="btn-primary" disabled={savingEditCust}>
+                    {savingEditCust ? "Saving..." : "Save Customer"}
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={() => setEditingCust(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : null}
 
             {canWrite ? (
               <form className="form-stack" onSubmit={handleCreateCustomer} noValidate>
@@ -945,13 +1188,28 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                         </td>
                         {canWrite ? (
                           <td>
-                            <button
-                              type="button"
-                              className="btn-secondary"
-                              onClick={() => void handleToggleSupplierStatus(s)}
-                            >
-                              {s.status === "archived" ? "Restore" : "Archive"}
-                            </button>
+                            <div className="action-row">
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() =>
+                                  setEditingSup({
+                                    id: s.id,
+                                    display_name: s.display_name,
+                                    contact_info: s.contact_info || "",
+                                  })
+                                }
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => void handleToggleSupplierStatus(s)}
+                              >
+                                {s.status === "archived" ? "Restore" : "Archive"}
+                              </button>
+                            </div>
                           </td>
                         ) : null}
                       </tr>
@@ -960,6 +1218,46 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                 </table>
               </div>
             )}
+
+            {editingSup ? (
+              <form className="form-stack" onSubmit={handleSaveEditSupplier} noValidate>
+                <div className="card-header">
+                  <h4>Edit Supplier</h4>
+                  <button type="button" className="btn-secondary" onClick={() => setEditingSup(null)}>
+                    Cancel
+                  </button>
+                </div>
+                <div className="form-row">
+                  <div className="field">
+                    <label htmlFor="edit-sup-name">Supplier Name</label>
+                    <input
+                      id="edit-sup-name"
+                      type="text"
+                      value={editingSup.display_name}
+                      onChange={(e) => setEditingSup({ ...editingSup, display_name: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="edit-sup-contact">Contact</label>
+                    <input
+                      id="edit-sup-contact"
+                      type="text"
+                      value={editingSup.contact_info}
+                      onChange={(e) => setEditingSup({ ...editingSup, contact_info: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="action-row">
+                  <button type="submit" className="btn-primary" disabled={savingEditSup}>
+                    {savingEditSup ? "Saving..." : "Save Supplier"}
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={() => setEditingSup(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : null}
 
             {canWrite ? (
               <form className="form-stack" onSubmit={handleCreateSupplier} noValidate>
