@@ -174,7 +174,7 @@ export function AnalystSection({ tenant, startDate, endDate }: AnalystSectionPro
                       <span>You</span>
                       <span className="mono">{turn.user_message.created_at.slice(11, 19)} UTC</span>
                     </div>
-                    <p style={{ margin: 0 }}>{turn.user_message.content}</p>
+                    <p className="chat-text">{turn.user_message.content}</p>
                   </div>
 
                   <div className="chat-bubble assistant">
@@ -196,7 +196,7 @@ export function AnalystSection({ tenant, startDate, endDate }: AnalystSectionPro
                       </div>
                     </div>
 
-                    <p style={{ margin: 0 }}>{turn.assistant_message.content}</p>
+                    <p className="chat-text">{turn.assistant_message.content}</p>
 
                     {turn.citations.length > 0 ? (
                       <div className="kv-list">

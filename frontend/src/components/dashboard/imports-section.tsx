@@ -190,7 +190,7 @@ export function ImportsSection({ tenant }: ImportsSectionProps) {
           )}
 
           {selectedImportId ? (
-            <div className="card" style={{ padding: "16px", background: "var(--surface-subtle)" }}>
+            <div className="card card-subtle">
               <div className="card-header">
                 <h3>Row-Level Errors</h3>
                 <button type="button" className="btn-secondary" onClick={() => setSelectedImportId(null)}>

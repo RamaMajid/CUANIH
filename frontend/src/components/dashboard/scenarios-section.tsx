@@ -143,11 +143,7 @@ export function ScenariosSection({ tenant }: ScenariosSectionProps) {
               {scenarios.map((sc) => {
                 const feasible = sc.latest_result?.status === "feasible";
                 return (
-                  <div
-                    key={sc.id}
-                    className="card"
-                    style={{ padding: "16px", background: "var(--surface-subtle)" }}
-                  >
+                  <div key={sc.id} className="card card-subtle">
                     <div className="card-header">
                       <div>
                         <h3>{sc.name}</h3>

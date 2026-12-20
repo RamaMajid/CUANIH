@@ -222,7 +222,7 @@ export function OverviewSection({
               </div>
             ) : null}
 
-            <div className="card" style={{ padding: "16px", background: "var(--surface-subtle)" }}>
+            <div className="card card-subtle">
               <div className="card-header">
                 <h3>Deterministic Metric Definitions</h3>
                 <span className="status-pill status-info">TRANSPARENCY</span>
