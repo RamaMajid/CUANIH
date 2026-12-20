@@ -119,6 +119,7 @@ func NewHandler(deps ServerDeps) http.Handler {
 		commerceSvc := commerce.NewService(deps.Commerce, deps.Auditor, logger)
 		commerceHandler := commerce.NewHandler(commerceSvc, logger)
 
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/capabilities", requireAuth(requireTenantRead(http.HandlerFunc(commerceHandler.HandleGetCapabilities))))
 		mux.Handle("PUT /api/v1/tenants/{tenant_id}/capabilities", requireAuth(requireTenantManage(http.HandlerFunc(commerceHandler.HandleUpdateCapabilities))))
 
 		mux.Handle("GET /api/v1/tenants/{tenant_id}/products", requireAuth(requireTenantRead(http.HandlerFunc(commerceHandler.HandleListProducts))))

@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.analyst.ollama_adapter import OllamaAdapter, OllamaResult
@@ -17,7 +18,11 @@ def test_analyst_lists_allowlisted_read_only_tools() -> None:
     assert "run_sql" not in names
 
 
-def test_analyst_degrades_cleanly_when_ollama_is_down_and_cites_deterministic_numbers() -> None:
+def test_analyst_degrades_cleanly_when_ollama_is_down_and_cites_deterministic_numbers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:19999")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3.5:4b")
     client = TestClient(app)
     resp = client.post(
         "/api/v1/analyst/ask",

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:e2e": "node --test ../tests/e2e/auth-tenancy.e2e.mjs"
+    "test:e2e": "node --test ../tests/e2e/operational-dashboard.e2e.mjs"
   },
   "dependencies": {
     "better-auth": "^1.7.31",

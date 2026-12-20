@@ -29,6 +29,19 @@ func NewHandler(svc *Service, logger *slog.Logger) *Handler {
 	return &Handler{svc: svc, logger: logger}
 }
 
+func (h *Handler) HandleGetCapabilities(w http.ResponseWriter, r *http.Request) {
+	tc, _, ok := requireContext(w, r)
+	if !ok {
+		return
+	}
+	caps, err := h.svc.GetCapabilities(r.Context(), tc.TenantID)
+	if err != nil {
+		h.writeDomainError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, caps)
+}
+
 func (h *Handler) HandleUpdateCapabilities(w http.ResponseWriter, r *http.Request) {
 	tc, id, ok := requireContext(w, r)
 	if !ok {

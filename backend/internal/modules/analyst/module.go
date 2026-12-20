@@ -195,7 +195,7 @@ func NewOllamaClient(baseURL, model string) *OllamaClient {
 	return &OllamaClient{
 		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		model:      strings.TrimSpace(model),
-		httpClient: &http.Client{Timeout: 5 * time.Second},
+		httpClient: &http.Client{Timeout: 60 * time.Second},
 	}
 }
 
@@ -223,6 +223,7 @@ func (c *OllamaClient) Synthesize(ctx context.Context, question string, grounded
 	bodyBytes, err := json.Marshal(map[string]any{
 		"model":  c.model,
 		"stream": false,
+		"think":  false,
 		"messages": []map[string]string{
 			{
 				"role":    "system",
@@ -233,7 +234,7 @@ func (c *OllamaClient) Synthesize(ctx context.Context, question string, grounded
 				"content": string(userContentBytes),
 			},
 		},
-		"options": map[string]any{"temperature": 0},
+		"options": map[string]any{"temperature": 0, "num_predict": 256},
 	})
 	if err != nil {
 		return "", err
@@ -919,6 +920,9 @@ func (s *Service) Ask(ctx context.Context, tc tenancy.TenantContext, actorUserID
 			Deterministic:    true,
 		})
 		if res.HasData {
+			if tc.Currency != "" && (toolName == "get_cashflow_summary" || toolName == "get_sales_summary") {
+				res.Data["currency_code"] = tc.Currency
+			}
 			groundedFacts[toolName] = res.Data
 		}
 	}

@@ -886,6 +886,10 @@ export function askAnalyst(
   });
 }
 
+export function getCapabilities(tenantId: string): Promise<ApiResult<Capabilities>> {
+  return requestCoreApi<Capabilities>(tenantPath(tenantId, "/capabilities"));
+}
+
 export function updateCapabilities(tenantId: string, payload: Capabilities): Promise<ApiResult<Capabilities>> {
   return requestCoreApi<Capabilities>(tenantPath(tenantId, "/capabilities"), {
     method: "PUT",
