@@ -57,4 +57,3 @@ func TestRateLimiter_AllowsWithinLimitAndBlocksBurst(t *testing.T) {
 		t.Fatalf("expected 200 after window reset, got %d", recAfter.Code)
 	}
 }
-

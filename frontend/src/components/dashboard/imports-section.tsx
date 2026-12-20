@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react";
 
 import {
   createClientRequestId,
@@ -69,6 +69,26 @@ export function ImportsSection({ tenant }: ImportsSectionProps) {
     } else {
       setRowErrors([]);
     }
+  }
+
+  async function handleFileSelect(e: ChangeEvent<HTMLInputElement>) {
+    setFeedback(null);
+    const file = e.target.files?.[0];
+    if (!file) {
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setFeedback({ kind: "error", text: "CSV file exceeds the 2 MB upload limit." });
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith(".csv") && file.type && !file.type.includes("csv") && !file.type.includes("text")) {
+      setFeedback({ kind: "error", text: "Please select a valid .csv file." });
+      return;
+    }
+    const text = await file.text();
+    setFileName(file.name);
+    setCsvContent(text);
+    setFeedback({ kind: "success", text: `Loaded "${file.name}" (${file.size.toLocaleString()} bytes). Review and click Validate & Import CSV.` });
   }
 
   async function handleImport(e: FormEvent<HTMLFormElement>) {
@@ -293,6 +313,16 @@ export function ImportsSection({ tenant }: ImportsSectionProps) {
                   production analytics by default.
                 </p>
               ) : null}
+
+              <div className="field">
+                <label htmlFor="imp-file-upload">Upload CSV File (max 2 MB)</label>
+                <input
+                  id="imp-file-upload"
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={(e) => void handleFileSelect(e)}
+                />
+              </div>
 
               <div className="field">
                 <label htmlFor="imp-file">File Name</label>

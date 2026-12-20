@@ -173,6 +173,11 @@ def modelops_register_model(payload: ModelCreateRequest) -> ModelRecord:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
+@app.get("/api/v1/modelops/model-versions", response_model=list[ModelVersionRecord])
+def modelops_list_model_versions(tenant_id: str = Query(min_length=1)) -> list[ModelVersionRecord]:
+    return default_registry.list_model_versions(tenant_id)
+
+
 @app.post("/api/v1/modelops/model-versions", response_model=ModelVersionRecord, status_code=201)
 def modelops_register_model_version(payload: ModelVersionCreateRequest) -> ModelVersionRecord:
     try:

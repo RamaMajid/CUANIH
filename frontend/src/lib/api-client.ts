@@ -582,7 +582,7 @@ function fallbackErrorMessage(status: number): string {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "PATCH";
   body?: unknown;
   headers?: Record<string, string>;
 }
@@ -1051,4 +1051,161 @@ export function evaluateDrift(
     method: "POST",
     body: payload,
   });
+}
+
+// ---------- Tenant Onboarding & Team Management ----------
+
+export interface TenantMember {
+  user_id: string;
+  email: string;
+  name: string;
+  role: "owner" | "staff" | "analyst";
+  status: "active" | "suspended";
+  created_at: string;
+}
+
+export function createTenant(payload: {
+  name: string;
+  timezone: string;
+  currency_code: string;
+}): Promise<ApiResult<TenantMembershipSummary>> {
+  return requestCoreApi<TenantMembershipSummary>("/api/v1/tenants", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function listTenantMembers(
+  tenantId: string,
+): Promise<ApiResult<{ items: TenantMember[]; total: number }>> {
+  return requestCoreApi<{ items: TenantMember[]; total: number }>(tenantPath(tenantId, "/members"));
+}
+
+export function addTenantMember(
+  tenantId: string,
+  payload: { email: string; role: "owner" | "staff" | "analyst" },
+): Promise<ApiResult<TenantMember>> {
+  return requestCoreApi<TenantMember>(tenantPath(tenantId, "/members"), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function updateTenantMember(
+  tenantId: string,
+  memberUserId: string,
+  payload: { role?: "owner" | "staff" | "analyst"; status?: "active" | "suspended" },
+): Promise<ApiResult<TenantMember>> {
+  return requestCoreApi<TenantMember>(
+    tenantPath(tenantId, `/members/${encodeURIComponent(memberUserId)}`),
+    {
+      method: "PATCH",
+      body: payload,
+    },
+  );
+}
+
+// ---------- Commerce & Finance Mutations ----------
+
+export function updateProduct(
+  tenantId: string,
+  productId: string,
+  payload: {
+    name?: string;
+    category?: string;
+    sku?: string;
+    unit_of_measure?: string;
+    default_price?: string;
+    status?: "active" | "archived";
+  },
+): Promise<ApiResult<Product>> {
+  return requestCoreApi<Product>(tenantPath(tenantId, `/products/${encodeURIComponent(productId)}`), {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export function updateCustomer(
+  tenantId: string,
+  customerId: string,
+  payload: { display_name?: string; contact_info?: string; status?: "active" | "archived" },
+): Promise<ApiResult<Customer>> {
+  return requestCoreApi<Customer>(tenantPath(tenantId, `/customers/${encodeURIComponent(customerId)}`), {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export function updateSupplier(
+  tenantId: string,
+  supplierId: string,
+  payload: { display_name?: string; contact_info?: string; status?: "active" | "archived" },
+): Promise<ApiResult<Supplier>> {
+  return requestCoreApi<Supplier>(tenantPath(tenantId, `/suppliers/${encodeURIComponent(supplierId)}`), {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export function updateFinanceAccount(
+  tenantId: string,
+  accountId: string,
+  payload: { name?: string; account_type?: string; status?: "active" | "archived" },
+): Promise<ApiResult<FinanceAccount>> {
+  return requestCoreApi<FinanceAccount>(
+    tenantPath(tenantId, `/finance/accounts/${encodeURIComponent(accountId)}`),
+    {
+      method: "PATCH",
+      body: payload,
+    },
+  );
+}
+
+export function reverseFinanceTransaction(
+  tenantId: string,
+  transactionId: string,
+  reason?: string,
+): Promise<ApiResult<FinanceTransaction>> {
+  return requestCoreApi<FinanceTransaction>(
+    tenantPath(tenantId, `/finance/transactions/${encodeURIComponent(transactionId)}/reverse`),
+    {
+      method: "POST",
+      body: reason ? { reason } : {},
+    },
+  );
+}
+
+// ---------- ModelOps Registry & Rollback ----------
+
+export interface ModelVersionRecord {
+  id: string;
+  tenant_id: string;
+  model_id: string;
+  experiment_id: string;
+  version: string;
+  lifecycle_status: "candidate" | "staged" | "production" | "archived" | "rolled_back";
+  dataset_ref: string;
+  promotion_policy_passed: boolean;
+  promoted_by: string | null;
+  promoted_at_utc: string | null;
+  rollback_target_version_id: string | null;
+  created_at_utc: string;
+}
+
+export function listModelVersions(tenantId: string): Promise<ApiResult<ModelVersionRecord[]>> {
+  return requestCoreApi<ModelVersionRecord[]>(tenantPath(tenantId, "/intelligence/model-versions"));
+}
+
+export function rollbackModelVersion(
+  tenantId: string,
+  versionId: string,
+  reason: string,
+): Promise<ApiResult<{ rolled_back_version: ModelVersionRecord; restored_production_version: ModelVersionRecord }>> {
+  return requestCoreApi(
+    tenantPath(tenantId, `/intelligence/model-versions/${encodeURIComponent(versionId)}/rollback`),
+    {
+      method: "POST",
+      body: { reason },
+    },
+  );
 }
