@@ -20,11 +20,12 @@ type DBPinger interface {
 
 // ServerDeps groups dependencies required to build the API HTTP handler.
 type ServerDeps struct {
-	Logger   *slog.Logger
-	DB       DBPinger
-	Verifier auth.Verifier
-	Identity identity.Repository
-	Auditor  audit.Writer
+	Logger         *slog.Logger
+	DB             DBPinger
+	Verifier       auth.Verifier
+	Identity       identity.Repository
+	Auditor        audit.Writer
+	AllowedOrigins []string
 }
 
 type healthResponse struct {
@@ -94,8 +95,9 @@ func NewHandler(deps ServerDeps) http.Handler {
 	mux.Handle("GET /api/v1/me", requireAuth(http.HandlerFunc(idHandler.HandleMe)))
 	mux.Handle("GET /api/v1/tenants/{tenant_id}/context", requireAuth(requireTenantRead(http.HandlerFunc(idHandler.HandleTenantContext))))
 
-	// Outer middleware order: RequestID -> Recovery -> Logging -> Router.
+	// Outer middleware order: RequestID -> Recovery -> Logging -> CORS -> Router.
 	var handler http.Handler = mux
+	handler = httpx.CORSMiddleware(deps.AllowedOrigins)(handler)
 	handler = httpx.LoggingMiddleware(logger)(handler)
 	handler = httpx.RecoveryMiddleware(logger)(handler)
 	handler = httpx.RequestIDMiddleware(handler)

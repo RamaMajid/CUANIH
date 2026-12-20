@@ -3,6 +3,14 @@
 import Image from "next/image";
 import { FormEvent, KeyboardEvent, useEffect, useState } from "react";
 
+import {
+  ApiResult,
+  fetchCoreMe,
+  fetchCoreTenantContext,
+  getApiBaseUrl,
+  MeResponse,
+  TenantContextResponse,
+} from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
 
 type AuthMode = "signin" | "signup";
@@ -67,11 +75,19 @@ export function AuthValidationPanel() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "error" | "success"; text: string } | null>(null);
+
   const [tokenProbe, setTokenProbe] = useState<TokenProbeState>({
     status: "idle",
     message: "",
     details: null,
   });
+
+  const [meLoading, setMeLoading] = useState(false);
+  const [meResult, setMeResult] = useState<ApiResult<MeResponse> | null>(null);
+
+  const [tenantIdInput, setTenantIdInput] = useState("");
+  const [tenantLoading, setTenantLoading] = useState(false);
+  const [tenantResult, setTenantResult] = useState<ApiResult<TenantContextResponse> | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -155,6 +171,8 @@ export function AuthValidationPanel() {
     try {
       await authClient.signOut();
       setTokenProbe({ status: "idle", message: "", details: null });
+      setMeResult(null);
+      setTenantResult(null);
       setFeedback({ kind: "success", text: "Signed out and session cleared." });
     } catch {
       setFeedback({ kind: "error", text: "Failed to sign out. Try again." });
@@ -216,7 +234,38 @@ export function AuthValidationPanel() {
     }
   }
 
-  const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+  async function handleCallCoreMe() {
+    setMeLoading(true);
+    const result = await fetchCoreMe();
+    setMeResult(result);
+    if (result.ok && result.data.memberships.length > 0 && !tenantIdInput.trim()) {
+      setTenantIdInput(result.data.memberships[0].tenant_id);
+    }
+    setMeLoading(false);
+  }
+
+  async function handleCallTenantContext(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!tenantIdInput.trim()) {
+      setTenantResult({
+        ok: false,
+        status: 400,
+        requestId: "",
+        error: {
+          code: "BAD_REQUEST",
+          message: "Enter a tenant UUID to test tenant authorization.",
+          request_id: "",
+        },
+      });
+      return;
+    }
+    setTenantLoading(true);
+    const result = await fetchCoreTenantContext(tenantIdInput);
+    setTenantResult(result);
+    setTenantLoading(false);
+  }
+
+  const apiBaseUrl = getApiBaseUrl();
 
   return (
     <div className="shell">
@@ -233,7 +282,7 @@ export function AuthValidationPanel() {
         </div>
 
         <div className="topbar-controls">
-          <span className="stage-tag">Phase 2 · Stage 3 Auth Validation</span>
+          <span className="stage-tag">Phase 2 · Stage 4 FE-BE Auth Integration</span>
           <button
             type="button"
             className="btn-secondary"
@@ -247,9 +296,9 @@ export function AuthValidationPanel() {
 
       <main className="main-grid">
         <section className="intro-block" aria-labelledby="auth-page-title">
-          <h1 id="auth-page-title">Identity and session verification</h1>
+          <h1 id="auth-page-title">Identity and Go Core API verification</h1>
           <p className="lead">
-            Minimal Better Auth harness for validating email sign up, sign in, session cookies, and asymmetric JWKS issuance before connecting the Go Core API in Stage 4.
+            Minimal Better Auth harness for validating email sign up, sign in, EdDSA JWT minting, CORS, and tenant-scoped authorization against the Go Core API.
           </p>
         </section>
 
@@ -422,13 +471,12 @@ export function AuthValidationPanel() {
             <section className="card" aria-labelledby="stage4-heading">
               <div className="card-header">
                 <h2 id="stage4-heading">Go Core API handoff</h2>
-                <span className="status-pill status-info">Stage 4 prep</span>
+                <span className="status-pill status-info">Stage 4 live</span>
               </div>
 
               <p className="muted">
-                Better Auth signs short-lived EdDSA JWTs and publishes public keys at{" "}
-                <code className="mono">/api/auth/jwks</code>. The Go API at{" "}
-                <code className="mono">{apiBaseUrl}</code> verifies the token and checks PostgreSQL tenant membership.
+                Forwards a short-lived EdDSA JWT from <code className="mono">/api/auth/token</code> with{" "}
+                <code className="mono">X-Request-ID</code> to <code className="mono">{apiBaseUrl}</code>.
               </p>
 
               <div className="action-row">
@@ -441,9 +489,13 @@ export function AuthValidationPanel() {
                   {tokenProbe.status === "loading" ? "Checking token..." : "Verify JWT and JWKS"}
                 </button>
 
-                {/* TODO(Stage 4): Wire Authorization: Bearer <jwt> request to Go API /api/v1/me after CORS alignment. */}
-                <button type="button" className="btn-secondary" disabled>
-                  Call Go /api/v1/me (Coming in Stage 4)
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={handleCallCoreMe}
+                  disabled={!session || meLoading}
+                >
+                  {meLoading ? "Calling /api/v1/me..." : "Call Go /api/v1/me"}
                 </button>
               </div>
 
@@ -482,6 +534,98 @@ export function AuthValidationPanel() {
                   </dl>
                 </div>
               )}
+
+              {meResult && (
+                <div className="probe-result">
+                  {meResult.ok ? (
+                    <>
+                      <p className="alert alert-success">
+                        HTTP {meResult.status} from /api/v1/me (Request ID: {meResult.requestId})
+                      </p>
+                      <dl className="kv-list">
+                        <div>
+                          <dt>Verified user_id</dt>
+                          <dd className="mono">{meResult.data.user_id}</dd>
+                        </div>
+                        <div>
+                          <dt>Memberships ({meResult.data.memberships.length})</dt>
+                          <dd className="mono">
+                            {meResult.data.memberships.length === 0
+                              ? "None assigned yet"
+                              : meResult.data.memberships
+                                  .map((m) => `${m.tenant_name} (${m.role}, ${m.status}) [${m.tenant_id}]`)
+                                  .join("; ")}
+                          </dd>
+                        </div>
+                      </dl>
+                    </>
+                  ) : (
+                    <p role="alert" className="alert alert-danger">
+                      HTTP {meResult.status || "ERR"} [{meResult.error.code}]: {meResult.error.message}
+                      {meResult.error.request_id ? ` (Request ID: ${meResult.error.request_id})` : ""}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <form className="auth-form" onSubmit={handleCallTenantContext} noValidate>
+                <div className="field">
+                  <label htmlFor="tenant-id-input">Tenant ID for context check (UUID)</label>
+                  <input
+                    id="tenant-id-input"
+                    name="tenantId"
+                    type="text"
+                    value={tenantIdInput}
+                    onChange={(e) => setTenantIdInput(e.target.value)}
+                    placeholder="00000000-0000-4000-8000-000000000000"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="btn-secondary"
+                  disabled={!session || tenantLoading}
+                >
+                  {tenantLoading ? "Checking tenant..." : "Call Go /api/v1/tenants/{id}/context"}
+                </button>
+              </form>
+
+              {tenantResult && (
+                <div className="probe-result">
+                  {tenantResult.ok ? (
+                    <>
+                      <p className="alert alert-success">
+                        HTTP {tenantResult.status} authorized (Request ID: {tenantResult.requestId})
+                      </p>
+                      <dl className="kv-list">
+                        <div>
+                          <dt>Tenant</dt>
+                          <dd>
+                            {tenantResult.data.tenant_name} ({tenantResult.data.timezone},{" "}
+                            {tenantResult.data.currency})
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>PostgreSQL role</dt>
+                          <dd className="mono">{tenantResult.data.role}</dd>
+                        </div>
+                        <div>
+                          <dt>Permissions</dt>
+                          <dd className="mono">{tenantResult.data.permissions.join(", ")}</dd>
+                        </div>
+                        <div>
+                          <dt>Server time (UTC)</dt>
+                          <dd className="mono">{tenantResult.data.server_time_utc}</dd>
+                        </div>
+                      </dl>
+                    </>
+                  ) : (
+                    <p role="alert" className="alert alert-danger">
+                      HTTP {tenantResult.status || "ERR"} [{tenantResult.error.code}]: {tenantResult.error.message}
+                      {tenantResult.error.request_id ? ` (Request ID: ${tenantResult.error.request_id})` : ""}
+                    </p>
+                  )}
+                </div>
+              )}
             </section>
           </div>
         </div>
@@ -494,4 +638,3 @@ export function AuthValidationPanel() {
     </div>
   );
 }
-

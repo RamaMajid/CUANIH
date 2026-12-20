@@ -56,11 +56,12 @@ func run(logger *slog.Logger) error {
 	}
 
 	handler := NewHandler(ServerDeps{
-		Logger:   logger,
-		DB:       pool,
-		Verifier: verifier,
-		Identity: identity.NewPostgresRepository(pool),
-		Auditor:  audit.NewPostgresWriter(pool),
+		Logger:         logger,
+		DB:             pool,
+		Verifier:       verifier,
+		Identity:       identity.NewPostgresRepository(pool),
+		Auditor:        audit.NewPostgresWriter(pool),
+		AllowedOrigins: cfg.AllowedOrigins,
 	})
 
 	srv := &http.Server{
