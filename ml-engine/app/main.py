@@ -8,6 +8,14 @@ from app.models.commerce_demand import (
     evaluate_stockout_risk,
     forecast_commerce_demand,
 )
+from app.models.decision_engine import (
+    RestockOptimizeRequest,
+    RestockOptimizeResponse,
+    ScenarioCompareRequest,
+    ScenarioCompareResponse,
+    compare_scenarios,
+    optimize_restock,
+)
 from app.models.financial_ml import (
     AnomalyDetectionRequest,
     AnomalyDetectionResponse,
@@ -63,3 +71,13 @@ def finance_cashflow_forecast(payload: CashFlowForecastRequest) -> CashFlowForec
 @app.post("/api/v1/finance/anomaly-candidates", response_model=AnomalyDetectionResponse)
 def finance_anomaly_candidates(payload: AnomalyDetectionRequest) -> AnomalyDetectionResponse:
     return detect_anomaly_candidates(payload)
+
+
+@app.post("/api/v1/decisions/scenario-compare", response_model=ScenarioCompareResponse)
+def decisions_scenario_compare(payload: ScenarioCompareRequest) -> ScenarioCompareResponse:
+    return compare_scenarios(payload)
+
+
+@app.post("/api/v1/decisions/optimize-restock", response_model=RestockOptimizeResponse)
+def decisions_optimize_restock(payload: RestockOptimizeRequest) -> RestockOptimizeResponse:
+    return optimize_restock(payload)
