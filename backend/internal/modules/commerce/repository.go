@@ -575,4 +575,3 @@ func (r *PostgresRepository) ListStockMovements(ctx context.Context, tenantID uu
 	}
 	return items, total, nil
 }
-

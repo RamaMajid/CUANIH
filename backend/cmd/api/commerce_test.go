@@ -219,4 +219,3 @@ func TestServer_CommerceRBACAndCrossTenantIsolation(t *testing.T) {
 		t.Fatalf("negative price: got %d, want 400", r.Code)
 	}
 }
-

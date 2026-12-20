@@ -172,4 +172,3 @@ func ParseDecimalStrict(field, raw string) (decimal.Decimal, error) {
 func FormatDecimal(d decimal.Decimal) string {
 	return d.StringFixed(MaxDecimalScale)
 }
-
