@@ -77,4 +77,3 @@ func TestOperationalMetrics_EmitsCleanPrometheusText(t *testing.T) {
 		t.Fatalf("unexpected metrics body: %s", body)
 	}
 }
-
