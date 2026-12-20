@@ -25,6 +25,8 @@ Thumbs.db
 /frontend/out/
 /frontend/dist/
 /frontend/.turbo/
+/frontend/next-env.d.ts
+*.tsbuildinfo
 
 # Local data / model artifacts
 data/
