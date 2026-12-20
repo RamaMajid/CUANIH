@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cuanih-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cuanih}
+      POSTGRES_USER: ${POSTGRES_USER:-cuanih}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_for_local_only}
+    ports:
+      - "5432:5432"
+    volumes:
+      - cuanih-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cuanih} -d ${POSTGRES_DB:-cuanih}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: cuanih-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - cuanih-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Optional: start with `docker compose --profile ai up -d ollama`
+  ollama:
+    image: ollama/ollama:latest
+    container_name: cuanih-ollama
+    profiles: ["ai"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - cuanih-ollama-data:/root/.ollama
+
+volumes:
+  cuanih-postgres-data:
+  cuanih-redis-data:
+  cuanih-ollama-data:
