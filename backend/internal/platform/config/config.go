@@ -9,33 +9,39 @@ import (
 
 // Config holds runtime settings for the CUANIH Core API.
 type Config struct {
-	AppEnv              string
-	Port                string
-	DatabaseURL         string
-	JWKSURL             string
-	JWTIssuer           string
-	JWTAudience         string
-	AllowedOrigins      []string
-	JWKSRefreshInterval time.Duration
-	OllamaBaseURL       string
-	OllamaModel         string
-	MLEngineURL         string
+	AppEnv                string
+	Port                  string
+	DatabaseURL           string
+	JWKSURL               string
+	JWTIssuer             string
+	JWTAudience           string
+	AllowedOrigins        []string
+	JWKSRefreshInterval   time.Duration
+	OllamaBaseURL         string
+	OllamaModel           string
+	MLEngineURL           string
+	MLEngineInternalToken string
+	RateLimitGeneral      int
+	RateLimitHeavy        int
 }
 
 // Load reads environment variables and validates required runtime settings.
 func Load() (Config, error) {
 	cfg := Config{
-		AppEnv:              getEnvDefault("APP_ENV", "local"),
-		Port:                getEnvDefault("BACKEND_PORT", "8080"),
-		DatabaseURL:         strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		JWKSURL:             strings.TrimSpace(os.Getenv("JWKS_URL")),
-		JWTIssuer:           strings.TrimSpace(os.Getenv("JWT_ISSUER")),
-		JWTAudience:         strings.TrimSpace(os.Getenv("JWT_AUDIENCE")),
-		AllowedOrigins:      splitCSV(getEnvDefault("ALLOWED_ORIGINS", "http://localhost:3000")),
-		JWKSRefreshInterval: 15 * time.Minute,
-		OllamaBaseURL:       strings.TrimRight(getEnvDefault("OLLAMA_BASE_URL", "http://localhost:11434"), "/"),
-		OllamaModel:         strings.TrimSpace(os.Getenv("OLLAMA_MODEL")),
-		MLEngineURL:         strings.TrimRight(getEnvDefault("ML_ENGINE_URL", "http://localhost:8001"), "/"),
+		AppEnv:                getEnvDefault("APP_ENV", "local"),
+		Port:                  getEnvDefault("BACKEND_PORT", "8080"),
+		DatabaseURL:           strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		JWKSURL:               strings.TrimSpace(os.Getenv("JWKS_URL")),
+		JWTIssuer:             strings.TrimSpace(os.Getenv("JWT_ISSUER")),
+		JWTAudience:           strings.TrimSpace(os.Getenv("JWT_AUDIENCE")),
+		AllowedOrigins:        splitCSV(getEnvDefault("ALLOWED_ORIGINS", "http://localhost:3000")),
+		JWKSRefreshInterval:   15 * time.Minute,
+		OllamaBaseURL:         strings.TrimRight(getEnvDefault("OLLAMA_BASE_URL", "http://localhost:11434"), "/"),
+		OllamaModel:           strings.TrimSpace(os.Getenv("OLLAMA_MODEL")),
+		MLEngineURL:           strings.TrimRight(getEnvDefault("ML_ENGINE_URL", "http://localhost:8001"), "/"),
+		MLEngineInternalToken: strings.TrimSpace(os.Getenv("ML_ENGINE_INTERNAL_TOKEN")),
+		RateLimitGeneral:      120,
+		RateLimitHeavy:        25,
 	}
 
 	if raw := strings.TrimSpace(os.Getenv("JWKS_REFRESH_INTERVAL")); raw != "" {

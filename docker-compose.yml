@@ -84,6 +84,7 @@ services:
       JWT_AUDIENCE: ${JWT_AUDIENCE:-cuanih-api}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
       ML_ENGINE_URL: ${CONTAINER_ML_ENGINE_URL:-http://ml-engine:8001}
+      ML_ENGINE_INTERNAL_TOKEN: ${ML_ENGINE_INTERNAL_TOKEN:-change_me_internal_ml_token_for_local_only}
       OLLAMA_BASE_URL: ${CONTAINER_OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
     ports:
@@ -110,6 +111,7 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-local}
       ML_ENGINE_PORT: ${ML_ENGINE_PORT:-8001}
+      ML_ENGINE_INTERNAL_TOKEN: ${ML_ENGINE_INTERNAL_TOKEN:-change_me_internal_ml_token_for_local_only}
       DATABASE_URL: postgres://${POSTGRES_USER:-cuanih}:${POSTGRES_PASSWORD:-change_me_for_local_only}@postgres:5432/${POSTGRES_DB:-cuanih}?sslmode=disable
       OLLAMA_BASE_URL: ${CONTAINER_OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
