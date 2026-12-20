@@ -72,4 +72,3 @@ func (m *OperationalMetrics) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 		m.total5xx.Load(),
 	)
 }
-
