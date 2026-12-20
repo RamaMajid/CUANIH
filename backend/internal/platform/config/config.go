@@ -12,6 +12,7 @@ type Config struct {
 	AppEnv                string
 	Port                  string
 	DatabaseURL           string
+	RedisURL              string
 	JWKSURL               string
 	JWTIssuer             string
 	JWTAudience           string
@@ -31,6 +32,7 @@ func Load() (Config, error) {
 		AppEnv:                getEnvDefault("APP_ENV", "local"),
 		Port:                  getEnvDefault("BACKEND_PORT", "8080"),
 		DatabaseURL:           strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		RedisURL:              strings.TrimSpace(os.Getenv("REDIS_URL")),
 		JWKSURL:               strings.TrimSpace(os.Getenv("JWKS_URL")),
 		JWTIssuer:             strings.TrimSpace(os.Getenv("JWT_ISSUER")),
 		JWTAudience:           strings.TrimSpace(os.Getenv("JWT_AUDIENCE")),

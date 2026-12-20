@@ -1,11 +1,15 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react";
 
 import {
   addTenantMember,
+  BackupRestoreResult,
   createTenant,
+  exportTenantBackup,
   listTenantMembers,
+  restoreTenantBackup,
+  TenantBackupSnapshot,
   TenantContextResponse,
   TenantMember,
   updateTenantMember,
@@ -300,6 +304,289 @@ export function TeamAccessPanel({ tenant, onClose }: TeamAccessPanelProps) {
           </table>
         </div>
       )}
+    </article>
+  );
+}
+
+interface BackupRecoveryPanelProps {
+  tenant: TenantContextResponse;
+  onClose: () => void;
+  onRestored?: () => Promise<void>;
+}
+
+const MAX_BACKUP_FILE_BYTES = 5 * 1024 * 1024;
+
+export function BackupRecoveryPanel({ tenant, onClose, onRestored }: BackupRecoveryPanelProps) {
+  const [exporting, setExporting] = useState(false);
+  const [lastExport, setLastExport] = useState<TenantBackupSnapshot | null>(null);
+  const [loadedFileName, setLoadedFileName] = useState("");
+  const [loadedSnapshot, setLoadedSnapshot] = useState<TenantBackupSnapshot | null>(null);
+  const [dryRunResult, setDryRunResult] = useState<BackupRestoreResult | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [validating, setValidating] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+
+  async function handleExport() {
+    setFeedback(null);
+    setExporting(true);
+    const res = await exportTenantBackup(tenant.tenant_id);
+    setExporting(false);
+    if (!res.ok) {
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+
+    setLastExport(res.data);
+    const jsonText = JSON.stringify(res.data, null, 2);
+    const blob = new Blob([jsonText], { type: "application/json;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const dateTag = res.data.exported_at_utc.slice(0, 10);
+    const safeSlug = tenant.tenant_name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "business";
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `cuanih-backup-${safeSlug}-${dateTag}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    setFeedback({
+      kind: "success",
+      text: `Downloaded verified JSON snapshot (SHA-256 ${res.data.checksum_sha256.slice(0, 16)}...).`,
+    });
+  }
+
+  async function handleFileSelect(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setFeedback(null);
+    setDryRunResult(null);
+    setLoadedSnapshot(null);
+    setConfirmed(false);
+
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      setFeedback({ kind: "error", text: "Backup file exceeds the 5 MB limit." });
+      return;
+    }
+
+    let parsed: TenantBackupSnapshot;
+    try {
+      const text = await file.text();
+      parsed = JSON.parse(text) as TenantBackupSnapshot;
+    } catch {
+      setFeedback({ kind: "error", text: "Selected file is not valid JSON." });
+      return;
+    }
+
+    setLoadedFileName(file.name);
+    setLoadedSnapshot(parsed);
+    setValidating(true);
+    const res = await restoreTenantBackup(tenant.tenant_id, parsed, true, false);
+    setValidating(false);
+    if (!res.ok) {
+      setLoadedSnapshot(null);
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+
+    setDryRunResult(res.data);
+    setFeedback({
+      kind: "success",
+      text: "Checksum verified. Review the preview below and confirm to merge missing records.",
+    });
+  }
+
+  async function handleConfirmRestore() {
+    if (!loadedSnapshot || !confirmed) return;
+    setFeedback(null);
+    setRestoring(true);
+    const res = await restoreTenantBackup(tenant.tenant_id, loadedSnapshot, false, true);
+    setRestoring(false);
+    if (!res.ok) {
+      setFeedback({ kind: "error", text: `${res.error.code}: ${res.error.message}` });
+      return;
+    }
+
+    setDryRunResult(res.data);
+    setConfirmed(false);
+    setLoadedSnapshot(null);
+    const totalInserted =
+      res.data.inserted.products +
+      res.data.inserted.customers +
+      res.data.inserted.suppliers +
+      res.data.inserted.finance_accounts +
+      res.data.inserted.finance_categories +
+      res.data.inserted.finance_transactions;
+    setFeedback({
+      kind: "success",
+      text: `Non-destructive restore completed (${totalInserted} missing records restored; existing records kept intact).`,
+    });
+    if (onRestored) {
+      await onRestored();
+    }
+  }
+
+  return (
+    <article className="card card-dense cascade-reveal reveal-0" aria-labelledby="backup-recovery-heading">
+      <div className="card-header">
+        <div>
+          <h2 id="backup-recovery-heading">Backup &amp; Recovery ({tenant.tenant_name})</h2>
+          <p className="muted">
+            Export an integrity-checked JSON snapshot of this business or run a non-destructive verified restore.
+            Existing records are never overwritten.
+          </p>
+        </div>
+        <button type="button" className="btn-secondary" onClick={onClose}>
+          Close
+        </button>
+      </div>
+
+      {feedback ? (
+        <p className={feedback.kind === "error" ? "alert alert-danger" : "alert alert-success"} role="status">
+          {feedback.text}
+        </p>
+      ) : null}
+
+      <div className="workspace-columns">
+        <div className="form-stack">
+          <h3>1. Download Business Snapshot</h3>
+          <p className="muted">
+            Includes products, customers, suppliers, financial accounts, categories, and ledger transactions with a
+            SHA-256 integrity seal.
+          </p>
+          <button type="button" className="btn-primary" disabled={exporting} onClick={() => void handleExport()}>
+            {exporting ? "Exporting Snapshot..." : "Download Verified Backup (.json)"}
+          </button>
+          {lastExport ? (
+            <div className="empty-state">
+              <div>
+                <strong>Checksum (SHA-256):</strong> <span className="mono">{lastExport.checksum_sha256.slice(0, 24)}...</span>
+              </div>
+              <div className="kpi-meta">
+                Products: {lastExport.counts.products} | Customers: {lastExport.counts.customers} | Suppliers:{" "}
+                {lastExport.counts.suppliers} | Accounts: {lastExport.counts.finance_accounts} | Transactions:{" "}
+                {lastExport.counts.finance_transactions}
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="form-stack">
+          <h3>2. Validate &amp; Restore Snapshot</h3>
+          <p className="muted">
+            Select a previously exported CUANIH backup file. The server validates its SHA-256 checksum and runs a
+            dry-run preview before any data is restored.
+          </p>
+          <div className="field">
+            <label htmlFor="backup-restore-file">Backup Snapshot File (.json, max 5 MB)</label>
+            <input
+              id="backup-restore-file"
+              type="file"
+              accept=".json,application/json"
+              disabled={validating || restoring}
+              onChange={(e) => void handleFileSelect(e)}
+            />
+          </div>
+
+          {validating ? (
+            <div className="empty-state" role="status">
+              Verifying SHA-256 checksum and running dry-run preview...
+            </div>
+          ) : null}
+
+          {dryRunResult ? (
+            <div className="form-stack">
+              <div className="card-header">
+                <span className="kpi-meta mono">{loadedFileName || "Verified snapshot"}</span>
+                <span className="status-pill status-active">
+                  {dryRunResult.dry_run ? "DRY-RUN VERIFIED" : "RESTORE APPLIED"}
+                </span>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Entity</th>
+                      <th className="num">In File</th>
+                      <th className="num">{dryRunResult.dry_run ? "Will Restore" : "Restored"}</th>
+                      <th className="num">Already Present</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Products &amp; Services</td>
+                      <td className="num">{dryRunResult.snapshot_total.products}</td>
+                      <td className="num">{dryRunResult.inserted.products}</td>
+                      <td className="num">{dryRunResult.skipped.products}</td>
+                    </tr>
+                    <tr>
+                      <td>Customers</td>
+                      <td className="num">{dryRunResult.snapshot_total.customers}</td>
+                      <td className="num">{dryRunResult.inserted.customers}</td>
+                      <td className="num">{dryRunResult.skipped.customers}</td>
+                    </tr>
+                    <tr>
+                      <td>Suppliers</td>
+                      <td className="num">{dryRunResult.snapshot_total.suppliers}</td>
+                      <td className="num">{dryRunResult.inserted.suppliers}</td>
+                      <td className="num">{dryRunResult.skipped.suppliers}</td>
+                    </tr>
+                    <tr>
+                      <td>Finance Accounts</td>
+                      <td className="num">{dryRunResult.snapshot_total.finance_accounts}</td>
+                      <td className="num">{dryRunResult.inserted.finance_accounts}</td>
+                      <td className="num">{dryRunResult.skipped.finance_accounts}</td>
+                    </tr>
+                    <tr>
+                      <td>Finance Categories</td>
+                      <td className="num">{dryRunResult.snapshot_total.finance_categories}</td>
+                      <td className="num">{dryRunResult.inserted.finance_categories}</td>
+                      <td className="num">{dryRunResult.skipped.finance_categories}</td>
+                    </tr>
+                    <tr>
+                      <td>Finance Transactions</td>
+                      <td className="num">{dryRunResult.snapshot_total.finance_transactions}</td>
+                      <td className="num">{dryRunResult.inserted.finance_transactions}</td>
+                      <td className="num">{dryRunResult.skipped.finance_transactions}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {dryRunResult.dry_run && loadedSnapshot ? (
+                <>
+                  <label className="action-row" htmlFor="confirm-restore-checkbox">
+                    <input
+                      id="confirm-restore-checkbox"
+                      type="checkbox"
+                      checked={confirmed}
+                      onChange={(e) => setConfirmed(e.target.checked)}
+                    />
+                    <span>
+                      I confirm merging missing records into <strong>{tenant.tenant_name}</strong> (existing records
+                      stay untouched).
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={!confirmed || restoring}
+                    onClick={() => void handleConfirmRestore()}
+                  >
+                    {restoring ? "Restoring Records..." : "Confirm & Restore Missing Records"}
+                  </button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </div>
     </article>
   );
 }

@@ -22,11 +22,11 @@ import { ImportsSection } from "./imports-section";
 import { MLInsightsSection } from "./ml-insights-section";
 import { OverviewSection } from "./overview-section";
 import { ScenariosSection } from "./scenarios-section";
-import { CreateBusinessForm, TeamAccessPanel } from "./workspace-modals";
+import { BackupRecoveryPanel, CreateBusinessForm, TeamAccessPanel } from "./workspace-modals";
 
 const TENANT_STORAGE_KEY = "cuanih-active-tenant";
 
-type AuthMode = "signin" | "signup";
+type AuthMode = "signin" | "signup" | "forgot";
 export type SectionId = "overview" | "commerce" | "finance" | "imports" | "ml" | "scenarios" | "analyst";
 
 const NAV_TABS: Array<{ id: SectionId; label: string }> = [
@@ -80,7 +80,7 @@ export function DashboardShell() {
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [activeOverlay, setActiveOverlay] = useState<"none" | "create-business" | "team">("none");
+  const [activeOverlay, setActiveOverlay] = useState<"none" | "create-business" | "team" | "backup">("none");
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
   const initialDates = defaultDateRange();
@@ -237,6 +237,35 @@ export function DashboardShell() {
     event.preventDefault();
     setAuthFeedback(null);
     const trimmedEmail = email.trim();
+    if (authMode === "forgot") {
+      if (!trimmedEmail) {
+        setAuthFeedback({ kind: "error", text: "Enter your work email address to request a password reset." });
+        return;
+      }
+      setAuthSubmitting(true);
+      try {
+        const redirectTo =
+          typeof window !== "undefined" ? `${window.location.origin}/reset-password` : "/reset-password";
+        const res = await authClient.requestPasswordReset({
+          email: trimmedEmail,
+          redirectTo,
+        });
+        if (res.error) {
+          setAuthFeedback({ kind: "error", text: res.error.message ?? "Unable to request password reset." });
+          return;
+        }
+        setAuthFeedback({
+          kind: "success",
+          text: "If an account exists for that email, a password reset link has been sent (check your inbox or local server log).",
+        });
+      } catch {
+        setAuthFeedback({ kind: "error", text: "Unable to reach local authentication service." });
+      } finally {
+        setAuthSubmitting(false);
+      }
+      return;
+    }
+
     if (!trimmedEmail || !password) {
       setAuthFeedback({ kind: "error", text: "Email and password are required." });
       return;
@@ -297,7 +326,11 @@ export function DashboardShell() {
   // Minimal, distraction-free centered glass auth screen when signed out
   if (!session && !sessionLoading) {
     const authHeadingText =
-      authMode === "signin" ? "Sign in to your workspace" : "Create your local account";
+      authMode === "signin"
+        ? "Sign in to your workspace"
+        : authMode === "signup"
+          ? "Create your local account"
+          : "Reset your account password";
 
     return (
       <div className="auth-shell">
@@ -403,25 +436,49 @@ export function DashboardShell() {
                 />
               </div>
 
-              <PasswordField
-                id="dash-password"
-                label="Password"
-                value={password}
-                onChange={setPassword}
-                visible={showPassword}
-                onToggleVisible={() => setShowPassword((prev) => !prev)}
-                autoComplete={authMode === "signup" ? "new-password" : "current-password"}
-              />
+              {authMode !== "forgot" ? (
+                <PasswordField
+                  id="dash-password"
+                  label="Password"
+                  value={password}
+                  onChange={setPassword}
+                  visible={showPassword}
+                  onToggleVisible={() => setShowPassword((prev) => !prev)}
+                  autoComplete={authMode === "signup" ? "new-password" : "current-password"}
+                />
+              ) : null}
 
               <button type="submit" className="btn-primary" disabled={authSubmitting}>
                 {authSubmitting
                   ? authMode === "signup"
                     ? "Creating Account..."
-                    : "Signing In..."
+                    : authMode === "forgot"
+                      ? "Sending Reset Link..."
+                      : "Signing In..."
                   : authMode === "signup"
                     ? "Create Account"
-                    : "Sign In"}
+                    : authMode === "forgot"
+                      ? "Send Password Reset Link"
+                      : "Sign In"}
               </button>
+
+              {authMode === "signin" ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => switchAuthMode("forgot")}
+                >
+                  Forgot password?
+                </button>
+              ) : authMode === "forgot" ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => switchAuthMode("signin")}
+                >
+                  Back to Sign In
+                </button>
+              ) : null}
             </form>
 
             <div className="auth-footer-link">
@@ -624,35 +681,66 @@ export function DashboardShell() {
                 </button>
 
                 {tenantContext?.permissions.includes("tenant:manage") ? (
-                  <button
-                    type="button"
-                    className="popover-menu-item"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setActiveOverlay("team");
-                    }}
-                  >
-                    <span className="popover-menu-item-left">
-                      <svg
-                        width="17"
-                        height="17"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                        <circle cx="9" cy="7" r="4" />
-                        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                      </svg>
-                      <span>Team &amp; Role Access</span>
-                    </span>
-                    <span className="popover-menu-item-meta">Owner</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="popover-menu-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setActiveOverlay("team");
+                      }}
+                    >
+                      <span className="popover-menu-item-left">
+                        <svg
+                          width="17"
+                          height="17"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                          <circle cx="9" cy="7" r="4" />
+                          <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                        </svg>
+                        <span>Team &amp; Role Access</span>
+                      </span>
+                      <span className="popover-menu-item-meta">Owner</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="popover-menu-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setActiveOverlay("backup");
+                      }}
+                    >
+                      <span className="popover-menu-item-left">
+                        <svg
+                          width="17"
+                          height="17"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                          <polyline points="7 10 12 15 17 10" />
+                          <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        <span>Backup &amp; Recovery</span>
+                      </span>
+                      <span className="popover-menu-item-meta">Owner</span>
+                    </button>
+                  </>
                 ) : null}
 
                 <Link
@@ -777,6 +865,16 @@ export function DashboardShell() {
 
                 {activeOverlay === "team" && tenantContext.permissions.includes("tenant:manage") ? (
                   <TeamAccessPanel tenant={tenantContext} onClose={() => setActiveOverlay("none")} />
+                ) : null}
+
+                {activeOverlay === "backup" && tenantContext.permissions.includes("tenant:manage") ? (
+                  <BackupRecoveryPanel
+                    tenant={tenantContext}
+                    onClose={() => setActiveOverlay("none")}
+                    onRestored={async () => {
+                      await loadTenantWorkspace(tenantContext.tenant_id);
+                    }}
+                  />
                 ) : null}
 
                 <div
