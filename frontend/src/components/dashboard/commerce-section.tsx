@@ -55,7 +55,6 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
   const [inventoryEnabled, setInventoryEnabled] = useState<boolean | null>(null);
-  const [stockDisabledReason, setStockDisabledReason] = useState<string | null>(null);
 
   // Product form
   const [prodName, setProdName] = useState("");
@@ -124,14 +123,11 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
       const mvRes = await listStockMovements(tenant.tenant_id);
       if (mvRes.ok) {
         setStockMovements(mvRes.data.items);
-        setStockDisabledReason(null);
       } else {
         setStockMovements([]);
-        setStockDisabledReason(mvRes.error.message);
       }
     } else {
       setStockMovements([]);
-      setStockDisabledReason("Inventory tracking is disabled for this tenant.");
     }
 
     if (pRes.data.items.length > 0) {
@@ -356,7 +352,8 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
         <div>
           <h2 id="commerce-heading">Commerce Operations</h2>
           <p className="muted">
-            Manage catalog, sales, customers, suppliers, purchases, and capability-gated inventory movements.
+            Manage your products and services, record daily sales and supplier purchases, keep customer and supplier
+            contacts, and turn on stock tracking if you manage physical inventory.
           </p>
         </div>
         <div
@@ -582,11 +579,14 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
             <article className="card card-dense cascade-reveal reveal-4">
               <div className="card-header">
                 <h3>Record Manual Sale</h3>
-                <span className="status-pill status-info">DECIMAL SAFE</span>
+                <span className="status-pill status-info">EXACT PRICING</span>
               </div>
 
               {!canWrite ? (
-                <div className="empty-state">Recording sales requires the commerce:write permission.</div>
+                <div className="empty-state">
+                  Your current role (<span className="mono">{tenant.role}</span>) has view-only access here. Ask the
+                  business owner if you need permission to record sales.
+                </div>
               ) : products.length === 0 ? (
                 <div className="empty-state">Create at least one catalog item before recording a sale.</div>
               ) : (
@@ -903,13 +903,14 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
           <article className="card cascade-reveal reveal-1">
             <div className="card-header">
               <div>
-                <h3>Tenant Workflow Capabilities</h3>
+                <h3>Inventory Tracking Settings</h3>
                 <p className="muted">
-                  Enable inventory tracking only for UMKM workflows that manage physical stock (PRD FR-013, FR-031).
+                  Turn this on only if your business keeps physical stock on shelves. Service-based businesses can
+                  leave inventory tracking turned off.
                 </p>
               </div>
               <span className={inventoryEnabled ? "status-pill status-active" : "status-pill status-warning"}>
-                {inventoryEnabled ? "INVENTORY: ENABLED" : "INVENTORY: DISABLED"}
+                {inventoryEnabled ? "INVENTORY: ON" : "INVENTORY: OFF"}
               </span>
             </div>
             <div className="action-row">
@@ -923,19 +924,19 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                   {togglingCap
                     ? "Updating..."
                     : inventoryEnabled
-                      ? "Disable Inventory Capability"
-                      : "Enable Inventory Capability"}
+                      ? "Turn Off Inventory Tracking"
+                      : "Turn On Inventory Tracking"}
                 </button>
               ) : (
-                <span className="muted">Changing tenant capabilities requires the owner role (tenant:manage).</span>
+                <span className="muted">Only the business owner can change inventory tracking settings.</span>
               )}
             </div>
           </article>
 
           {!inventoryEnabled ? (
             <div className="alert alert-warning" role="note">
-              CAPABILITY DISABLED: {stockDisabledReason || "Inventory tracking is disabled for this tenant."} Enable
-              the inventory capability above (owner role) to record and inspect stock movements.
+              Inventory tracking is currently turned off for this business. Turn it on above (owner access) if you
+              want to log stock-in, stock-out, and stock adjustments.
             </div>
           ) : (
             <div className="split-layout">

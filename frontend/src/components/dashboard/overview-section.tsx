@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { AnimatedNumber } from "@/components/ui/animated-number";
 import {
   CashFlowSummaryResponse,
   fetchCashFlowSummary,
@@ -268,7 +269,12 @@ export function OverviewSection({
                 </span>
               </div>
               <div className="kpi-value kpi-value-hero">
-                {formatMoney(cf.net_cash_flow, cf.currency_code)}
+                <AnimatedNumber
+                  value={cf.net_cash_flow}
+                  prefix={`${cf.currency_code} `}
+                  decimals={2}
+                  durationMs={680}
+                />
               </div>
               <div className="kpi-meta">
                 Closing balance: <span className="mono">{formatMoney(cf.reconciliation.total_closing_balance, cf.currency_code)}</span>{" "}
@@ -282,7 +288,14 @@ export function OverviewSection({
                 <span>Total Income</span>
                 <span className="status-pill status-active">ACTUAL</span>
               </div>
-              <div className="kpi-value">{formatMoney(cf.total_income, cf.currency_code)}</div>
+              <div className="kpi-value">
+                <AnimatedNumber
+                  value={cf.total_income}
+                  prefix={`${cf.currency_code} `}
+                  decimals={2}
+                  durationMs={620}
+                />
+              </div>
               <div className="kpi-meta">Verified inflows for selected period</div>
             </article>
 
@@ -291,7 +304,14 @@ export function OverviewSection({
                 <span>Total Expense</span>
                 <span className="status-pill status-warning">ACTUAL</span>
               </div>
-              <div className="kpi-value">{formatMoney(cf.total_expense, cf.currency_code)}</div>
+              <div className="kpi-value">
+                <AnimatedNumber
+                  value={cf.total_expense}
+                  prefix={`${cf.currency_code} `}
+                  decimals={2}
+                  durationMs={620}
+                />
+              </div>
               <div className="kpi-meta">
                 Recorded transactions: <span className="mono">{cf.transaction_count}</span>
               </div>
@@ -302,7 +322,9 @@ export function OverviewSection({
                 <span>Catalog Items</span>
                 <span className="status-pill status-info">ACTUAL</span>
               </div>
-              <div className="kpi-value">{state.productCount} SKUs</div>
+              <div className="kpi-value">
+                <AnimatedNumber value={state.productCount} suffix=" SKUs" durationMs={520} />
+              </div>
               <div className="kpi-meta">Active products &amp; services</div>
             </article>
 
@@ -311,7 +333,9 @@ export function OverviewSection({
                 <span>Recorded Sales</span>
                 <span className="status-pill status-active">ACTUAL</span>
               </div>
-              <div className="kpi-value">{state.saleCount} Orders</div>
+              <div className="kpi-value">
+                <AnimatedNumber value={state.saleCount} suffix=" Orders" durationMs={520} />
+              </div>
               <div className="kpi-meta">Manual &amp; imported commerce sales</div>
             </article>
 
@@ -320,7 +344,9 @@ export function OverviewSection({
                 <span>Import Datasets</span>
                 <span className="status-pill status-idle">QUALITY GATED</span>
               </div>
-              <div className="kpi-value">{state.datasetCount} Sets</div>
+              <div className="kpi-value">
+                <AnimatedNumber value={state.datasetCount} suffix=" Sets" durationMs={520} />
+              </div>
               <div className="kpi-meta">
                 {state.demoDatasetCount > 0
                   ? `${state.demoDatasetCount} marked DEMO`
@@ -339,7 +365,9 @@ export function OverviewSection({
                   {state.pendingScenarios > 0 ? "NEEDS REVIEW" : "CLEAR"}
                 </span>
               </div>
-              <div className="kpi-value">{state.pendingScenarios} Pending</div>
+              <div className="kpi-value">
+                <AnimatedNumber value={state.pendingScenarios} suffix=" Pending" durationMs={520} />
+              </div>
               <div className="kpi-meta">Owner approval required before action</div>
             </article>
           </div>

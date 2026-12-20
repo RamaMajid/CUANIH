@@ -131,28 +131,32 @@ export function AnalystSection({ tenant, startDate, endDate }: AnalystSectionPro
 
           <article className="card">
             <div className="card-header">
-              <h3>Allowlisted Tools</h3>
+              <h3>Data Safety &amp; Approved Tools</h3>
               <span className="status-pill status-active">READ-ONLY</span>
             </div>
             <p className="muted">
-              Every answer runs through verified, tenant-scoped backend tools. Arbitrary SQL is never allowed.
+              Your AI Analyst can only read verified records for <span className="mono">{tenant.tenant_name}</span>.
+              It cannot edit balances, place orders, or access any other business.
             </p>
-            {loadingTools ? (
-              <div className="empty-state" role="status">
-                Loading tool registry...
+            <details className="formula-disclosure">
+              <summary>View approved read-only tools ({tools.length})</summary>
+              <div className="formula-body">
+                {loadingTools ? (
+                  <span>Loading tool list...</span>
+                ) : (
+                  <dl className="kv-list">
+                    {tools.map((t) => (
+                      <div key={t.name}>
+                        <dt className="mono">{t.name}</dt>
+                        <dd>
+                          {t.description} <span className="kpi-meta mono">({t.required_permission})</span>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
               </div>
-            ) : (
-              <dl className="kv-list">
-                {tools.map((t) => (
-                  <div key={t.name}>
-                    <dt className="mono">{t.name}</dt>
-                    <dd>
-                      {t.description} <span className="kpi-meta mono">({t.required_permission})</span>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            )}
+            </details>
           </article>
         </aside>
 
@@ -161,11 +165,12 @@ export function AnalystSection({ tenant, startDate, endDate }: AnalystSectionPro
             <div>
               <h2 id="analyst-heading">Local AI Business Analyst</h2>
               <p className="muted">
-                Scoped to <span className="mono">{tenant.tenant_name}</span>. Runs locally with Ollama or falls back
-                cleanly to deterministic backend summaries.
+                Ask plain-language questions about your cash flow, catalog, or plans for{" "}
+                <span className="mono">{tenant.tenant_name}</span>. Every answer cites the exact data window used and
+                still works offline if Ollama is unavailable.
               </p>
             </div>
-            <span className="status-pill status-info">TENANT-SCOPED</span>
+            <span className="status-pill status-info">VERIFIED DATA</span>
           </div>
 
           {error ? (
