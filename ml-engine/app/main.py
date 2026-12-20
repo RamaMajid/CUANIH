@@ -8,6 +8,14 @@ from app.models.commerce_demand import (
     evaluate_stockout_risk,
     forecast_commerce_demand,
 )
+from app.models.financial_ml import (
+    AnomalyDetectionRequest,
+    AnomalyDetectionResponse,
+    CashFlowForecastRequest,
+    CashFlowForecastResponse,
+    detect_anomaly_candidates,
+    forecast_cashflow,
+)
 from app.pipelines.data_quality import (
     DataQualityReport,
     DataQualityRequest,
@@ -45,3 +53,13 @@ def commerce_demand_forecast(payload: DemandForecastRequest) -> DemandForecastRe
 @app.post("/api/v1/commerce/stockout-risk", response_model=StockoutRiskResponse)
 def commerce_stockout_risk(payload: StockoutRiskRequest) -> StockoutRiskResponse:
     return evaluate_stockout_risk(payload)
+
+
+@app.post("/api/v1/finance/cashflow-forecast", response_model=CashFlowForecastResponse)
+def finance_cashflow_forecast(payload: CashFlowForecastRequest) -> CashFlowForecastResponse:
+    return forecast_cashflow(payload)
+
+
+@app.post("/api/v1/finance/anomaly-candidates", response_model=AnomalyDetectionResponse)
+def finance_anomaly_candidates(payload: AnomalyDetectionRequest) -> AnomalyDetectionResponse:
+    return detect_anomaly_candidates(payload)
