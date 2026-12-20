@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -60,22 +60,18 @@ def _parse_iso_datetime(raw: Any) -> datetime | None:
     except ValueError:
         return None
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def _is_missing(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str) and value.strip() == "":
-        return True
-    return False
+    return value is None or (isinstance(value, str) and value.strip() == "")
 
 
 def evaluate_data_quality(req: DataQualityRequest) -> DataQualityReport:
     """Evaluate completeness, continuity, duplicates, leakage, and origin labeling."""
     total_rows = len(req.records)
-    reference = (req.reference_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    reference = (req.reference_utc or datetime.now(UTC)).astimezone(UTC)
     is_demo_or_synthetic = req.data_origin in ("demo", "synthetic")
     failed_gates: list[str] = []
 
@@ -135,8 +131,7 @@ def evaluate_data_quality(req: DataQualityRequest) -> DataQualityReport:
     max_gap = 0
     for idx in range(1, len(sorted_dates)):
         gap = (sorted_dates[idx] - sorted_dates[idx - 1]).days - 1
-        if gap > max_gap:
-            max_gap = gap
+        max_gap = max(max_gap, gap)
 
     if missing_ratio > req.thresholds.max_missing_ratio:
         failed_gates.append("completeness_below_threshold")
@@ -169,3 +164,4 @@ def evaluate_data_quality(req: DataQualityRequest) -> DataQualityReport:
         max_date=sorted_dates[-1].isoformat() if sorted_dates else None,
         failed_gates=failed_gates,
     )
+
