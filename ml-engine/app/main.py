@@ -1,5 +1,12 @@
 from fastapi import FastAPI
 
+from app.analyst.tool_harness import (
+    AnalystAskRequest,
+    AnalystAskResponse,
+    ToolSpecResponse,
+    list_allowlisted_tools,
+    run_analyst_query,
+)
 from app.models.commerce_demand import (
     DemandForecastRequest,
     DemandForecastResponse,
@@ -81,3 +88,13 @@ def decisions_scenario_compare(payload: ScenarioCompareRequest) -> ScenarioCompa
 @app.post("/api/v1/decisions/optimize-restock", response_model=RestockOptimizeResponse)
 def decisions_optimize_restock(payload: RestockOptimizeRequest) -> RestockOptimizeResponse:
     return optimize_restock(payload)
+
+
+@app.get("/api/v1/analyst/tools", response_model=list[ToolSpecResponse])
+def analyst_list_tools() -> list[ToolSpecResponse]:
+    return list_allowlisted_tools()
+
+
+@app.post("/api/v1/analyst/ask", response_model=AnalystAskResponse)
+def analyst_ask(payload: AnalystAskRequest) -> AnalystAskResponse:
+    return run_analyst_query(payload)

@@ -17,6 +17,8 @@ type Config struct {
 	JWTAudience         string
 	AllowedOrigins      []string
 	JWKSRefreshInterval time.Duration
+	OllamaBaseURL       string
+	OllamaModel         string
 }
 
 // Load reads environment variables and validates required runtime settings.
@@ -30,6 +32,8 @@ func Load() (Config, error) {
 		JWTAudience:         strings.TrimSpace(os.Getenv("JWT_AUDIENCE")),
 		AllowedOrigins:      splitCSV(getEnvDefault("ALLOWED_ORIGINS", "http://localhost:3000")),
 		JWKSRefreshInterval: 15 * time.Minute,
+		OllamaBaseURL:       strings.TrimRight(getEnvDefault("OLLAMA_BASE_URL", "http://localhost:11434"), "/"),
+		OllamaModel:         strings.TrimSpace(os.Getenv("OLLAMA_MODEL")),
 	}
 
 	if raw := strings.TrimSpace(os.Getenv("JWKS_REFRESH_INTERVAL")); raw != "" {

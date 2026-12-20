@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/analyst"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/commerce"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/dataeng"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/decisions"
@@ -32,6 +33,8 @@ type ServerDeps struct {
 	Finance        finance.Repository
 	DataEng        dataeng.Repository
 	Decisions      decisions.Repository
+	Analyst        analyst.Repository
+	AnalystLLM     analyst.LLMClient
 	Auditor        audit.Writer
 	AllowedOrigins []string
 }
@@ -166,6 +169,16 @@ func NewHandler(deps ServerDeps) http.Handler {
 		mux.Handle("GET /api/v1/tenants/{tenant_id}/scenarios", requireAuth(requireTenantRead(http.HandlerFunc(decHandler.HandleListScenarios))))
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/scenarios", requireAuth(requireAnalyticsRead(http.HandlerFunc(decHandler.HandleCreateScenario))))
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/scenarios/{scenario_id}/decision", requireAuth(requireTenantManage(http.HandlerFunc(decHandler.HandleDecideScenario))))
+	}
+
+	if deps.Analyst != nil {
+		aiSvc := analyst.NewService(deps.Analyst, deps.AnalystLLM, deps.Auditor, logger)
+		aiHandler := analyst.NewHandler(aiSvc, logger)
+
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/analyst/tools", requireAuth(requireTenantRead(http.HandlerFunc(aiHandler.HandleListTools))))
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/analyst/conversations", requireAuth(requireTenantRead(http.HandlerFunc(aiHandler.HandleListConversations))))
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/analyst/conversations/{conversation_id}", requireAuth(requireTenantRead(http.HandlerFunc(aiHandler.HandleGetConversation))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/analyst/ask", requireAuth(requireTenantRead(http.HandlerFunc(aiHandler.HandleAsk))))
 	}
 
 	// Outer middleware order: RequestID -> Recovery -> Logging -> CORS -> Router.
