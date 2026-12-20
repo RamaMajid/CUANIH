@@ -17,6 +17,7 @@ import (
 
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/audit"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/auth"
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/database"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/httpx"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/tenancy"
 )
@@ -110,42 +111,38 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 }
 
 func (r *PostgresRepository) CreateScenarioWithResult(ctx context.Context, sc Scenario, res ScenarioResult) (Scenario, error) {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return Scenario{}, fmt.Errorf("starting scenario tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
 	assumpJSON, _ := json.Marshal(nonNilMap(sc.Assumptions))
 	constrJSON, _ := json.Marshal(nonNilMap(sc.Constraints))
 	sumJSON, _ := json.Marshal(nonNilMap(res.Summary))
 	recJSON, _ := json.Marshal(nonNilSlice(res.Recommendations))
 	infJSON, _ := json.Marshal(nonNilStrings(res.InfeasibilityReasons))
 
-	const scQ = `
-		INSERT INTO scenarios (id, tenant_id, name, scenario_type, objective, assumptions, constraints, approval_status, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, 'pending_approval', $8)
-		RETURNING created_at, updated_at
-	`
-	if err := tx.QueryRow(ctx, scQ,
-		sc.ID, sc.TenantID, sc.Name, sc.ScenarioType, sc.Objective, assumpJSON, constrJSON, sc.CreatedBy,
-	).Scan(&sc.CreatedAt, &sc.UpdatedAt); err != nil {
-		return Scenario{}, fmt.Errorf("inserting scenario: %w", err)
-	}
+	err := database.WithTenantTx(ctx, r.pool, sc.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		const scQ = `
+			INSERT INTO scenarios (id, tenant_id, name, scenario_type, objective, assumptions, constraints, approval_status, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, 'pending_approval', $8)
+			RETURNING created_at, updated_at
+		`
+		if err := tx.QueryRow(ctx, scQ,
+			sc.ID, sc.TenantID, sc.Name, sc.ScenarioType, sc.Objective, assumpJSON, constrJSON, sc.CreatedBy,
+		).Scan(&sc.CreatedAt, &sc.UpdatedAt); err != nil {
+			return fmt.Errorf("inserting scenario: %w", err)
+		}
 
-	const resQ = `
-		INSERT INTO scenario_results (id, tenant_id, scenario_id, status, summary, recommendations, infeasibility_reasons, autonomous_execution_blocked)
-		VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, TRUE)
-		RETURNING created_at
-	`
-	if err := tx.QueryRow(ctx, resQ,
-		res.ID, sc.TenantID, sc.ID, res.Status, sumJSON, recJSON, infJSON,
-	).Scan(&res.CreatedAt); err != nil {
-		return Scenario{}, fmt.Errorf("inserting scenario_result: %w", err)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return Scenario{}, fmt.Errorf("committing scenario tx: %w", err)
+		const resQ = `
+			INSERT INTO scenario_results (id, tenant_id, scenario_id, status, summary, recommendations, infeasibility_reasons, autonomous_execution_blocked)
+			VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, TRUE)
+			RETURNING created_at
+		`
+		if err := tx.QueryRow(ctx, resQ,
+			res.ID, sc.TenantID, sc.ID, res.Status, sumJSON, recJSON, infJSON,
+		).Scan(&res.CreatedAt); err != nil {
+			return fmt.Errorf("inserting scenario_result: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Scenario{}, err
 	}
 	res.AutonomousExecutionBlocked = true
 	sc.ApprovalStatus = "pending_approval"
@@ -265,17 +262,23 @@ func (r *PostgresRepository) ListScenarios(ctx context.Context, tenantID uuid.UU
 }
 
 func (r *PostgresRepository) RecordApproval(ctx context.Context, tenantID, scenarioID uuid.UUID, decision, approverID, note string, approvedAt time.Time) (Scenario, error) {
-	const q = `
-		UPDATE scenarios
-		SET approval_status = $3, approved_by = $4, approved_at = $5, approval_note = $6, updated_at = NOW()
-		WHERE tenant_id = $1 AND id = $2
-	`
-	tag, err := r.pool.Exec(ctx, q, tenantID, scenarioID, decision, approverID, approvedAt, note)
+	err := database.WithTenantTx(ctx, r.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		const q = `
+			UPDATE scenarios
+			SET approval_status = $3, approved_by = $4, approved_at = $5, approval_note = $6, updated_at = NOW()
+			WHERE tenant_id = $1 AND id = $2
+		`
+		tag, err := tx.Exec(ctx, q, tenantID, scenarioID, decision, approverID, approvedAt, note)
+		if err != nil {
+			return fmt.Errorf("recording scenario decision: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 	if err != nil {
-		return Scenario{}, fmt.Errorf("recording scenario decision: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return Scenario{}, ErrNotFound
+		return Scenario{}, err
 	}
 	return r.GetScenario(ctx, tenantID, scenarioID)
 }

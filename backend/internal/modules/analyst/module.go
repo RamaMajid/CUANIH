@@ -20,6 +20,7 @@ import (
 
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/audit"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/auth"
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/database"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/httpx"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/tenancy"
 )
@@ -302,12 +303,15 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 }
 
 func (r *PostgresRepository) CreateConversation(ctx context.Context, conv Conversation) (Conversation, error) {
-	const q = `
-		INSERT INTO conversations (id, tenant_id, user_id, title, status)
-		VALUES ($1, $2, $3, $4, 'active')
-		RETURNING created_at, updated_at
-	`
-	if err := r.pool.QueryRow(ctx, q, conv.ID, conv.TenantID, conv.UserID, conv.Title).Scan(&conv.CreatedAt, &conv.UpdatedAt); err != nil {
+	err := database.WithTenantTx(ctx, r.pool, conv.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		const q = `
+			INSERT INTO conversations (id, tenant_id, user_id, title, status)
+			VALUES ($1, $2, $3, $4, 'active')
+			RETURNING created_at, updated_at
+		`
+		return tx.QueryRow(ctx, q, conv.ID, conv.TenantID, conv.UserID, conv.Title).Scan(&conv.CreatedAt, &conv.UpdatedAt)
+	})
+	if err != nil {
 		return Conversation{}, fmt.Errorf("creating conversation: %w", err)
 	}
 	conv.Status = "active"
@@ -364,17 +368,23 @@ func (r *PostgresRepository) ListConversations(ctx context.Context, tenantID uui
 
 func (r *PostgresRepository) CreateMessage(ctx context.Context, msg Message) (Message, error) {
 	citJSON, _ := json.Marshal(nonNilCitations(msg.Citations))
-	const q = `
-		INSERT INTO messages (id, tenant_id, conversation_id, role, content, citations, model_provider, model_name)
-		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
-		RETURNING created_at
-	`
-	if err := r.pool.QueryRow(ctx, q,
-		msg.ID, msg.TenantID, msg.ConversationID, msg.Role, msg.Content, citJSON, msg.ModelProvider, msg.ModelName,
-	).Scan(&msg.CreatedAt); err != nil {
+	err := database.WithTenantTx(ctx, r.pool, msg.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		const q = `
+			INSERT INTO messages (id, tenant_id, conversation_id, role, content, citations, model_provider, model_name)
+			VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
+			RETURNING created_at
+		`
+		if err := tx.QueryRow(ctx, q,
+			msg.ID, msg.TenantID, msg.ConversationID, msg.Role, msg.Content, citJSON, msg.ModelProvider, msg.ModelName,
+		).Scan(&msg.CreatedAt); err != nil {
+			return err
+		}
+		_, _ = tx.Exec(ctx, "UPDATE conversations SET updated_at = NOW() WHERE tenant_id = $1 AND id = $2", msg.TenantID, msg.ConversationID)
+		return nil
+	})
+	if err != nil {
 		return Message{}, fmt.Errorf("creating message: %w", err)
 	}
-	_, _ = r.pool.Exec(ctx, "UPDATE conversations SET updated_at = NOW() WHERE tenant_id = $1 AND id = $2", msg.TenantID, msg.ConversationID)
 	msg.Citations = nonNilCitations(msg.Citations)
 	return msg, nil
 }
@@ -411,15 +421,18 @@ func (r *PostgresRepository) ListMessages(ctx context.Context, tenantID, convID 
 func (r *PostgresRepository) RecordToolExecution(ctx context.Context, exec ToolExecution) (ToolExecution, error) {
 	inJSON, _ := json.Marshal(nonNilMap(exec.InputPayload))
 	outJSON, _ := json.Marshal(nonNilMap(exec.OutputSummary))
-	const q = `
-		INSERT INTO tool_executions (id, tenant_id, conversation_id, message_id, actor_user_id, tool_name, input_payload, output_summary, status, error_reason, duration_ms)
-		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11)
-		RETURNING created_at
-	`
-	if err := r.pool.QueryRow(ctx, q,
-		exec.ID, exec.TenantID, exec.ConversationID, exec.MessageID, exec.ActorUserID,
-		exec.ToolName, inJSON, outJSON, exec.Status, exec.ErrorReason, exec.DurationMS,
-	).Scan(&exec.CreatedAt); err != nil {
+	err := database.WithTenantTx(ctx, r.pool, exec.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		const q = `
+			INSERT INTO tool_executions (id, tenant_id, conversation_id, message_id, actor_user_id, tool_name, input_payload, output_summary, status, error_reason, duration_ms)
+			VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11)
+			RETURNING created_at
+		`
+		return tx.QueryRow(ctx, q,
+			exec.ID, exec.TenantID, exec.ConversationID, exec.MessageID, exec.ActorUserID,
+			exec.ToolName, inJSON, outJSON, exec.Status, exec.ErrorReason, exec.DurationMS,
+		).Scan(&exec.CreatedAt)
+	})
+	if err != nil {
 		return ToolExecution{}, fmt.Errorf("recording tool execution: %w", err)
 	}
 	return exec, nil

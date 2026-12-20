@@ -19,6 +19,7 @@ type Config struct {
 	JWKSRefreshInterval time.Duration
 	OllamaBaseURL       string
 	OllamaModel         string
+	MLEngineURL         string
 }
 
 // Load reads environment variables and validates required runtime settings.
@@ -34,6 +35,7 @@ func Load() (Config, error) {
 		JWKSRefreshInterval: 15 * time.Minute,
 		OllamaBaseURL:       strings.TrimRight(getEnvDefault("OLLAMA_BASE_URL", "http://localhost:11434"), "/"),
 		OllamaModel:         strings.TrimSpace(os.Getenv("OLLAMA_MODEL")),
+		MLEngineURL:         strings.TrimRight(getEnvDefault("ML_ENGINE_URL", "http://localhost:8001"), "/"),
 	}
 
 	if raw := strings.TrimSpace(os.Getenv("JWKS_REFRESH_INTERVAL")); raw != "" {

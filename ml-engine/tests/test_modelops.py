@@ -1,11 +1,27 @@
+import os
+from uuid import uuid4
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.modelops.registry import default_registry
+from app.modelops.registry import (
+    ExperimentCreateRequest,
+    InMemoryModelOpsStore,
+    ModelCreateRequest,
+    ModelOpsError,
+    ModelOpsRegistry,
+    ModelVersionCreateRequest,
+    PostgresModelOpsStore,
+    PredictionLogRequest,
+    PromoteVersionRequest,
+    RollbackVersionRequest,
+    default_registry,
+)
 
 
 def setup_function() -> None:
-    default_registry.clear()
+    default_registry._store = InMemoryModelOpsStore()
 
 
 def test_modelops_lifecycle_promotion_gates_rollback_and_lineage() -> None:
@@ -236,3 +252,121 @@ def test_drift_monitor_detects_stable_shifted_and_insufficient_data() -> None:
     assert small.status_code == 200
     assert small.json()["severity"] == "insufficient_data"
     assert small.json()["psi"] is None
+
+
+def test_postgres_modelops_persistence_survives_registry_restart() -> None:
+    db_url = os.getenv("DATABASE_URL", "").strip()
+    if not db_url:
+        pytest.skip("DATABASE_URL not set; skipping live Postgres ModelOps persistence test")
+
+    import psycopg
+
+    tenant_a = str(uuid4())
+    tenant_b = str(uuid4())
+
+    with psycopg.connect(db_url) as conn, conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO tenants (id, name) VALUES (%s, 'MLOps Toko A'), (%s, 'MLOps Toko B')",
+            (tenant_a, tenant_b),
+        )
+        conn.commit()
+
+    try:
+        # Registry instance #1 creates experiment, model, v1 -> prod, v2 -> prod, and prediction.
+        reg1 = ModelOpsRegistry(PostgresModelOpsStore(db_url))
+        model = reg1.register_model(
+            ModelCreateRequest(
+                tenant_id=tenant_a,
+                name="pg-demand-model",
+                use_case="demand_forecast",
+                created_by="analyst-pg",
+            )
+        )
+        exp1 = reg1.register_experiment(
+            ExperimentCreateRequest(
+                tenant_id=tenant_a,
+                name="pg-exp-1",
+                use_case="demand_forecast",
+                dataset_ref="ds-pg@1",
+                feature_schema=["day_of_week"],
+                baseline_mae=12.0,
+                candidate_mae=9.0,
+                evaluation_sample_size=14,
+                data_quality_passed=True,
+                leakage_checked=True,
+                created_by="analyst-pg",
+            )
+        )
+        v1 = reg1.register_model_version(
+            ModelVersionCreateRequest(tenant_id=tenant_a, model_id=model.id, experiment_id=exp1.id, version="1.0.0")
+        )
+        prom1 = reg1.promote_version(
+            v1.id, PromoteVersionRequest(tenant_id=tenant_a, target_status="production", approved_by="owner-pg")
+        )
+        assert prom1.allowed is True
+
+        exp2 = reg1.register_experiment(
+            ExperimentCreateRequest(
+                tenant_id=tenant_a,
+                name="pg-exp-2",
+                use_case="demand_forecast",
+                dataset_ref="ds-pg@2",
+                feature_schema=["day_of_week", "rolling_7d"],
+                baseline_mae=11.0,
+                candidate_mae=8.0,
+                evaluation_sample_size=14,
+                data_quality_passed=True,
+                leakage_checked=True,
+                created_by="analyst-pg",
+            )
+        )
+        v2 = reg1.register_model_version(
+            ModelVersionCreateRequest(tenant_id=tenant_a, model_id=model.id, experiment_id=exp2.id, version="2.0.0")
+        )
+        prom2 = reg1.promote_version(
+            v2.id, PromoteVersionRequest(tenant_id=tenant_a, target_status="production", approved_by="owner-pg")
+        )
+        assert prom2.allowed is True
+        assert prom2.archived_previous_production_id == v1.id
+
+        pred = reg1.record_prediction(
+            PredictionLogRequest(
+                tenant_id=tenant_a,
+                model_version_id=v2.id,
+                entity_ref="product:pg-sku-1",
+                input_ref="window:2026-12",
+                prediction_payload={"units": 42},
+            )
+        )
+
+        # Fresh registry instance #2 simulates full service restart -> records MUST survive!
+        reg2 = ModelOpsRegistry(PostgresModelOpsStore(db_url))
+        lineage = reg2.get_prediction_lineage(pred.id, tenant_a)
+        assert lineage.model.id == model.id
+        assert lineage.model_version.version == "2.0.0"
+        assert lineage.experiment.dataset_ref == "ds-pg@2"
+
+        # Cross-tenant lineage lookup MUST fail on Postgres store too.
+        with pytest.raises(ModelOpsError) as exc_info:
+            reg2.get_prediction_lineage(pred.id, tenant_b)
+        assert exc_info.value.status_code == 404
+
+        # Rollback via reg2 and verify persistence via reg3
+        rb = reg2.rollback_version(
+            v2.id,
+            RollbackVersionRequest(tenant_id=tenant_a, operator_id="owner-pg", reason="PG restart drill"),
+        )
+        assert rb.rolled_back_version.lifecycle_status == "rolled_back"
+        assert rb.restored_production_version.id == v1.id
+
+        reg3 = ModelOpsRegistry(PostgresModelOpsStore(db_url))
+        reloaded_lineage = reg3.get_prediction_lineage(pred.id, tenant_a)
+        assert reloaded_lineage.model_version.lifecycle_status == "rolled_back"
+    finally:
+        with psycopg.connect(db_url) as conn, conn.cursor() as cur:
+            cur.execute("DELETE FROM predictions WHERE tenant_id IN (%s, %s)", (tenant_a, tenant_b))
+            cur.execute("DELETE FROM model_versions WHERE tenant_id IN (%s, %s)", (tenant_a, tenant_b))
+            cur.execute("DELETE FROM models WHERE tenant_id IN (%s, %s)", (tenant_a, tenant_b))
+            cur.execute("DELETE FROM experiments WHERE tenant_id IN (%s, %s)", (tenant_a, tenant_b))
+            cur.execute("DELETE FROM tenants WHERE id IN (%s, %s)", (tenant_a, tenant_b))
+            conn.commit()

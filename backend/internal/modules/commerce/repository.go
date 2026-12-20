@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/database"
 )
 
 // Repository defines tenant-scoped persistence operations for Phase 3 commerce workflows.
@@ -101,14 +103,16 @@ func (r *PostgresRepository) UpsertCapabilities(ctx context.Context, tenantID uu
 }
 
 func (r *PostgresRepository) CreateProduct(ctx context.Context, p Product) (Product, error) {
-	const q = `
-		INSERT INTO products (id, tenant_id, name, kind, category, sku, unit_of_measure, default_price, status)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9)
-		RETURNING created_at, updated_at
-	`
-	err := r.pool.QueryRow(ctx, q,
-		p.ID, p.TenantID, p.Name, p.Kind, p.Category, p.SKU, p.UnitOfMeasure, p.DefaultPrice, p.Status,
-	).Scan(&p.CreatedAt, &p.UpdatedAt)
+	err := database.WithTenantTx(ctx, r.pool, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		const q = `
+			INSERT INTO products (id, tenant_id, name, kind, category, sku, unit_of_measure, default_price, status)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9)
+			RETURNING created_at, updated_at
+		`
+		return tx.QueryRow(ctx, q,
+			p.ID, p.TenantID, p.Name, p.Kind, p.Category, p.SKU, p.UnitOfMeasure, p.DefaultPrice, p.Status,
+		).Scan(&p.CreatedAt, &p.UpdatedAt)
+	})
 	if err != nil {
 		return Product{}, fmt.Errorf("creating product: %w", mapPGError(err))
 	}
@@ -286,39 +290,35 @@ func (r *PostgresRepository) FindSaleByIdempotencyKey(ctx context.Context, tenan
 }
 
 func (r *PostgresRepository) CreateSale(ctx context.Context, sale Sale) (Sale, error) {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return Sale{}, fmt.Errorf("starting sale transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	const saleQ = `
-		INSERT INTO sales (id, tenant_id, customer_id, status, occurred_at, source_type, idempotency_key, total_amount, currency_code, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10)
-		RETURNING created_at, updated_at
-	`
-	if err := tx.QueryRow(ctx, saleQ,
-		sale.ID, sale.TenantID, sale.CustomerID, sale.Status, sale.OccurredAt,
-		sale.SourceType, sale.IdempotencyKey, sale.TotalAmount, sale.CurrencyCode, sale.CreatedBy,
-	).Scan(&sale.CreatedAt, &sale.UpdatedAt); err != nil {
-		return Sale{}, fmt.Errorf("inserting sale: %w", mapPGError(err))
-	}
-
-	const itemQ = `
-		INSERT INTO sale_items (id, tenant_id, sale_id, product_id, quantity, unit_price, discount, line_total)
-		VALUES ($1, $2, $3, $4, $5::numeric, $6::numeric, $7::numeric, $8::numeric)
-	`
-	for _, item := range sale.Items {
-		if _, err := tx.Exec(ctx, itemQ,
-			item.ID, sale.TenantID, sale.ID, item.ProductID,
-			item.Quantity, item.UnitPrice, item.Discount, item.LineTotal,
-		); err != nil {
-			return Sale{}, fmt.Errorf("inserting sale item: %w", mapPGError(err))
+	err := database.WithTenantTx(ctx, r.pool, sale.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		const saleQ = `
+			INSERT INTO sales (id, tenant_id, customer_id, status, occurred_at, source_type, idempotency_key, total_amount, currency_code, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10)
+			RETURNING created_at, updated_at
+		`
+		if err := tx.QueryRow(ctx, saleQ,
+			sale.ID, sale.TenantID, sale.CustomerID, sale.Status, sale.OccurredAt,
+			sale.SourceType, sale.IdempotencyKey, sale.TotalAmount, sale.CurrencyCode, sale.CreatedBy,
+		).Scan(&sale.CreatedAt, &sale.UpdatedAt); err != nil {
+			return fmt.Errorf("inserting sale: %w", mapPGError(err))
 		}
-	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return Sale{}, fmt.Errorf("committing sale transaction: %w", err)
+		const itemQ = `
+			INSERT INTO sale_items (id, tenant_id, sale_id, product_id, quantity, unit_price, discount, line_total)
+			VALUES ($1, $2, $3, $4, $5::numeric, $6::numeric, $7::numeric, $8::numeric)
+		`
+		for _, item := range sale.Items {
+			if _, err := tx.Exec(ctx, itemQ,
+				item.ID, sale.TenantID, sale.ID, item.ProductID,
+				item.Quantity, item.UnitPrice, item.Discount, item.LineTotal,
+			); err != nil {
+				return fmt.Errorf("inserting sale item: %w", mapPGError(err))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Sale{}, err
 	}
 	return sale, nil
 }
@@ -419,39 +419,35 @@ func (r *PostgresRepository) FindPurchaseByIdempotencyKey(ctx context.Context, t
 }
 
 func (r *PostgresRepository) CreatePurchase(ctx context.Context, purchase Purchase) (Purchase, error) {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return Purchase{}, fmt.Errorf("starting purchase transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	const purchaseQ = `
-		INSERT INTO purchases (id, tenant_id, supplier_id, status, occurred_at, source_type, idempotency_key, total_amount, currency_code, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10)
-		RETURNING created_at, updated_at
-	`
-	if err := tx.QueryRow(ctx, purchaseQ,
-		purchase.ID, purchase.TenantID, purchase.SupplierID, purchase.Status, purchase.OccurredAt,
-		purchase.SourceType, purchase.IdempotencyKey, purchase.TotalAmount, purchase.CurrencyCode, purchase.CreatedBy,
-	).Scan(&purchase.CreatedAt, &purchase.UpdatedAt); err != nil {
-		return Purchase{}, fmt.Errorf("inserting purchase: %w", mapPGError(err))
-	}
-
-	const itemQ = `
-		INSERT INTO purchase_items (id, tenant_id, purchase_id, product_id, quantity, unit_cost, line_total)
-		VALUES ($1, $2, $3, $4, $5::numeric, $6::numeric, $7::numeric)
-	`
-	for _, item := range purchase.Items {
-		if _, err := tx.Exec(ctx, itemQ,
-			item.ID, purchase.TenantID, purchase.ID, item.ProductID,
-			item.Quantity, item.UnitCost, item.LineTotal,
-		); err != nil {
-			return Purchase{}, fmt.Errorf("inserting purchase item: %w", mapPGError(err))
+	err := database.WithTenantTx(ctx, r.pool, purchase.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		const purchaseQ = `
+			INSERT INTO purchases (id, tenant_id, supplier_id, status, occurred_at, source_type, idempotency_key, total_amount, currency_code, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10)
+			RETURNING created_at, updated_at
+		`
+		if err := tx.QueryRow(ctx, purchaseQ,
+			purchase.ID, purchase.TenantID, purchase.SupplierID, purchase.Status, purchase.OccurredAt,
+			purchase.SourceType, purchase.IdempotencyKey, purchase.TotalAmount, purchase.CurrencyCode, purchase.CreatedBy,
+		).Scan(&purchase.CreatedAt, &purchase.UpdatedAt); err != nil {
+			return fmt.Errorf("inserting purchase: %w", mapPGError(err))
 		}
-	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return Purchase{}, fmt.Errorf("committing purchase transaction: %w", err)
+		const itemQ = `
+			INSERT INTO purchase_items (id, tenant_id, purchase_id, product_id, quantity, unit_cost, line_total)
+			VALUES ($1, $2, $3, $4, $5::numeric, $6::numeric, $7::numeric)
+		`
+		for _, item := range purchase.Items {
+			if _, err := tx.Exec(ctx, itemQ,
+				item.ID, purchase.TenantID, purchase.ID, item.ProductID,
+				item.Quantity, item.UnitCost, item.LineTotal,
+			); err != nil {
+				return fmt.Errorf("inserting purchase item: %w", mapPGError(err))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Purchase{}, err
 	}
 	return purchase, nil
 }
