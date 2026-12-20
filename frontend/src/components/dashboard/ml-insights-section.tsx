@@ -72,7 +72,6 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
     void loadOperationalData();
   }, [loadOperationalData]);
 
-  // Aggregate daily demand history for the selected product from actual tenant sales.
   const dailyDemandHistory = useMemo(() => {
     const byDate = new Map<string, number>();
     for (const s of sales) {
@@ -92,7 +91,6 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
       .map(([date, quantity]) => ({ date, quantity }));
   }, [sales, selectedProductId]);
 
-  // Aggregate daily income & expense from actual tenant financial transactions.
   const dailyCashflowHistory = useMemo(() => {
     const byDate = new Map<string, { income: number; expense: number }>();
     for (const tx of transactions) {
@@ -130,7 +128,6 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
       }))
       .filter((t) => Number.isFinite(t.amount) && t.amount > 0);
 
-    // Split transaction amounts chronologically into earlier (reference) vs recent (current) for numeric drift.
     const sortedAmounts = transactions
       .slice()
       .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at))
@@ -235,7 +232,7 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
 
   if (!canReadAnalytics) {
     return (
-      <section aria-labelledby="ml-heading" className="card">
+      <section aria-labelledby="ml-heading" className="card cascade-reveal reveal-0">
         <h2 id="ml-heading">ML Insights &amp; ModelOps</h2>
         <div className="empty-state">
           Your current role (<span className="mono">{tenant.role}</span>) does not include{" "}
@@ -248,14 +245,14 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
 
   return (
     <section aria-labelledby="ml-heading" className="main-grid">
-      <div className="provenance-strip" role="note">
+      <div className="provenance-strip cascade-reveal reveal-0" role="note">
         <strong>Model Transparency Rules:</strong>
         <span className="status-pill status-info">BASELINE COMPARED</span>
         <span className="status-pill status-warning">INSUFFICIENT DATA REPORTED HONESTLY</span>
         <span className="status-pill status-idle">AUTO-PROMOTION BLOCKED</span>
       </div>
 
-      <article className="card">
+      <article className="card card-dense cascade-reveal reveal-1">
         <div className="card-header">
           <div>
             <h2 id="ml-heading">ML Insights, Anomaly Review &amp; Drift Monitor</h2>
@@ -323,8 +320,7 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
         ) : null}
       </article>
 
-      {/* 1. Demand Forecast & Stockout Risk */}
-      <article className="card">
+      <article className="card cascade-reveal reveal-2">
         <div className="card-header">
           <h3>Demand Forecast &amp; Stockout Risk</h3>
           <div className="action-row">
@@ -411,8 +407,7 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
         ) : null}
       </article>
 
-      {/* 2. Cash-Flow Forecast */}
-      <article className="card">
+      <article className="card cascade-reveal reveal-3">
         <div className="card-header">
           <h3>Cash-Flow Forecast (14-Day Horizon)</h3>
           {cashflowRes ? (
@@ -476,12 +471,11 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
         ) : null}
       </article>
 
-      {/* 3. Anomaly Candidates & 4. ModelOps Drift */}
       <div className="workspace-columns">
-        <article className="card">
+        <article className="card card-dense cascade-reveal reveal-4">
           <div className="card-header">
             <h3>Financial Anomaly Candidates</h3>
-            <span className="status-pill status-warning">HUMAN REVIEW ONLY</span>
+            <span className="status-pill status-warning">For Review</span>
           </div>
           <p className="alert alert-info" role="note">
             {anomalyRes?.disclaimer ??
@@ -489,11 +483,11 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
           </p>
 
           {!anomalyRes ? (
-            <div className="empty-state">Run ML Evaluations above to screen tenant transactions for reviewable outliers.</div>
-          ) : anomalyRes.status === "insufficient_data" ? (
             <div className="empty-state">
-              INSUFFICIENT DATA: {anomalyRes.limitations.join(" ")}
+              Run ML Evaluations above to screen tenant transactions for reviewable outliers.
             </div>
+          ) : anomalyRes.status === "insufficient_data" ? (
+            <div className="empty-state">INSUFFICIENT DATA: {anomalyRes.limitations.join(" ")}</div>
           ) : anomalyRes.candidates.length === 0 ? (
             <div className="empty-state">
               No statistical anomaly candidates detected across {anomalyRes.evaluated_transactions} evaluated
@@ -527,9 +521,9 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
           )}
         </article>
 
-        <article className="card">
+        <article className="card cascade-reveal reveal-5">
           <div className="card-header">
-            <h3>ModelOps Governance &amp; Numeric Drift</h3>
+            <h3>ModelOps Governance &amp; Drift</h3>
             <span className="status-pill status-idle">AUTO-PROMOTION BLOCKED</span>
           </div>
 
@@ -585,4 +579,3 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
     </section>
   );
 }
-

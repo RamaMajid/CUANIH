@@ -11,6 +11,7 @@ import {
   TenantContextResponse,
 } from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
+import { applyTheme, readStoredTheme, ThemeMode } from "@/lib/theme";
 
 import { AnalystSection } from "./analyst-section";
 import { CommerceSection } from "./commerce-section";
@@ -20,9 +21,8 @@ import { MLInsightsSection } from "./ml-insights-section";
 import { OverviewSection } from "./overview-section";
 import { ScenariosSection } from "./scenarios-section";
 
-type ThemeMode = "light" | "dark";
 type AuthMode = "signin" | "signup";
-type SectionId = "overview" | "commerce" | "finance" | "imports" | "ml" | "scenarios" | "analyst";
+export type SectionId = "overview" | "commerce" | "finance" | "imports" | "ml" | "scenarios" | "analyst";
 
 const NAV_TABS: Array<{ id: SectionId; label: string }> = [
   { id: "overview", label: "Overview" },
@@ -65,8 +65,16 @@ export function DashboardShell() {
   const [endDate, setEndDate] = useState(initialDates.end);
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
+    const initial = readStoredTheme();
+    setTheme(initial);
+    applyTheme(initial);
+  }, []);
+
+  function handleToggleTheme() {
+    const next: ThemeMode = theme === "light" ? "dark" : "light";
+    setTheme(next);
+    applyTheme(next);
+  }
 
   const loadTenantWorkspace = useCallback(async (tenantId: string) => {
     if (!tenantId) {
@@ -207,6 +215,152 @@ export function DashboardShell() {
 
   const logoSrc = theme === "light" ? "/brand/cuanih-logo-light.svg" : "/brand/cuanih-logo-dark.svg";
 
+  // Minimal, distraction-free centered glass auth screen when signed out
+  if (!session && !sessionLoading) {
+    return (
+      <div className="auth-shell">
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
+
+        <header className="auth-topbar">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={handleToggleTheme}
+            aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+          >
+            {theme === "light" ? "Dark Mode" : "Light Mode"}
+          </button>
+        </header>
+
+        <main id="main-content" className="auth-stage">
+          <article className="auth-card cascade-reveal reveal-0" aria-labelledby="auth-heading">
+            <div className="auth-brand">
+              <Image src={logoSrc} alt="CUANIH logo" width={168} height={46} priority />
+              <p className="auth-tagline">Business clarity, made human.</p>
+              <h1 id="auth-heading" className="auth-title">
+                {authMode === "signin" ? "Sign in to your workspace" : "Create your local account"}
+              </h1>
+            </div>
+
+            <div
+              className="tablist tablist-full"
+              role="tablist"
+              aria-label="Authentication mode"
+              onKeyDown={handleAuthTabKeyDown}
+            >
+              <button
+                id="auth-tab-signin"
+                type="button"
+                role="tab"
+                tabIndex={authMode === "signin" ? 0 : -1}
+                aria-selected={authMode === "signin"}
+                aria-controls="auth-form-panel"
+                className={authMode === "signin" ? "tab active" : "tab"}
+                onClick={() => {
+                  setAuthMode("signin");
+                  setAuthFeedback(null);
+                }}
+              >
+                Sign In
+              </button>
+              <button
+                id="auth-tab-signup"
+                type="button"
+                role="tab"
+                tabIndex={authMode === "signup" ? 0 : -1}
+                aria-selected={authMode === "signup"}
+                aria-controls="auth-form-panel"
+                className={authMode === "signup" ? "tab active" : "tab"}
+                onClick={() => {
+                  setAuthMode("signup");
+                  setAuthFeedback(null);
+                }}
+              >
+                Create Account
+              </button>
+            </div>
+
+            {authFeedback ? (
+              <p
+                className={authFeedback.kind === "error" ? "alert alert-danger" : "alert alert-success"}
+                role={authFeedback.kind === "error" ? "alert" : "status"}
+              >
+                {authFeedback.text}
+              </p>
+            ) : null}
+
+            <form
+              id="auth-form-panel"
+              role="tabpanel"
+              aria-labelledby={authMode === "signin" ? "auth-tab-signin" : "auth-tab-signup"}
+              className="auth-form"
+              onSubmit={handleAuthSubmit}
+              noValidate
+            >
+              {authMode === "signup" ? (
+                <div className="field">
+                  <label htmlFor="dash-name">Full Name</label>
+                  <input
+                    id="dash-name"
+                    type="text"
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Siti Rahma"
+                    required
+                  />
+                </div>
+              ) : null}
+
+              <div className="field">
+                <label htmlFor="dash-email">Work Email</label>
+                <input
+                  id="dash-email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="owner@warungku.id"
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="dash-password">Password</label>
+                <input
+                  id="dash-password"
+                  type="password"
+                  autoComplete={authMode === "signup" ? "new-password" : "current-password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 8 characters"
+                  required
+                />
+              </div>
+
+              <button type="submit" className="btn-primary" disabled={authSubmitting}>
+                {authSubmitting
+                  ? authMode === "signup"
+                    ? "Creating Account..."
+                    : "Signing In..."
+                  : authMode === "signup"
+                    ? "Create Account"
+                    : "Sign In"}
+              </button>
+            </form>
+
+            <div className="auth-footer-link">
+              <span>Local-first CUANIH</span>
+              <Link href="/auth-check">Auth Diagnostics</Link>
+            </div>
+          </article>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="shell">
       <a href="#main-content" className="skip-link">
@@ -215,7 +369,7 @@ export function DashboardShell() {
 
       <header className="topbar">
         <div className="brand-lockup">
-          <Image src={logoSrc} alt="CUANIH logo" width={160} height={44} priority />
+          <Image src={logoSrc} alt="CUANIH logo" width={156} height={42} priority />
           <span className="stage-tag">Business clarity, made human.</span>
         </div>
 
@@ -251,7 +405,7 @@ export function DashboardShell() {
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+            onClick={handleToggleTheme}
             aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
           >
             {theme === "light" ? "Dark Mode" : "Light Mode"}
@@ -270,163 +424,9 @@ export function DashboardShell() {
           <div className="empty-state" role="status">
             Checking local session...
           </div>
-        ) : !session ? (
-          <>
-            <section className="intro-block">
-              <h1 className="page-title">Local-First UMKM Analytics &amp; Operations</h1>
-              <p className="lead">
-                Sign in to access tenant-isolated commerce workflows, deterministic decimal cash-flow ledgers,
-                validated CSV imports, human-approved scenarios, and your guarded local AI analyst.
-              </p>
-            </section>
-
-            <div className="workspace-columns">
-              <article className="card">
-                <div className="card-header">
-                  <h2>Account Access</h2>
-                  <div
-                    className="tablist"
-                    role="tablist"
-                    aria-label="Authentication mode"
-                    onKeyDown={handleAuthTabKeyDown}
-                  >
-                    <button
-                      id="auth-tab-signin"
-                      type="button"
-                      role="tab"
-                      tabIndex={authMode === "signin" ? 0 : -1}
-                      aria-selected={authMode === "signin"}
-                      aria-controls="auth-form-panel"
-                      className={authMode === "signin" ? "tab active" : "tab"}
-                      onClick={() => {
-                        setAuthMode("signin");
-                        setAuthFeedback(null);
-                      }}
-                    >
-                      Sign In
-                    </button>
-                    <button
-                      id="auth-tab-signup"
-                      type="button"
-                      role="tab"
-                      tabIndex={authMode === "signup" ? 0 : -1}
-                      aria-selected={authMode === "signup"}
-                      aria-controls="auth-form-panel"
-                      className={authMode === "signup" ? "tab active" : "tab"}
-                      onClick={() => {
-                        setAuthMode("signup");
-                        setAuthFeedback(null);
-                      }}
-                    >
-                      Create Account
-                    </button>
-                  </div>
-                </div>
-
-                {authFeedback ? (
-                  <p
-                    className={authFeedback.kind === "error" ? "alert alert-danger" : "alert alert-success"}
-                    role={authFeedback.kind === "error" ? "alert" : "status"}
-                  >
-                    {authFeedback.text}
-                  </p>
-                ) : null}
-
-                <form
-                  id="auth-form-panel"
-                  role="tabpanel"
-                  aria-labelledby={authMode === "signin" ? "auth-tab-signin" : "auth-tab-signup"}
-                  className="auth-form"
-                  onSubmit={handleAuthSubmit}
-                  noValidate
-                >
-                  {authMode === "signup" ? (
-                    <div className="field">
-                      <label htmlFor="dash-name">Full Name</label>
-                      <input
-                        id="dash-name"
-                        type="text"
-                        autoComplete="name"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="Siti Rahma"
-                        required
-                      />
-                    </div>
-                  ) : null}
-
-                  <div className="field">
-                    <label htmlFor="dash-email">Work Email</label>
-                    <input
-                      id="dash-email"
-                      type="email"
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="owner@warungku.id"
-                      required
-                    />
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="dash-password">Password</label>
-                    <input
-                      id="dash-password"
-                      type="password"
-                      autoComplete={authMode === "signup" ? "new-password" : "current-password"}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Minimum 8 characters"
-                      required
-                    />
-                  </div>
-
-                  <button type="submit" className="btn-primary" disabled={authSubmitting}>
-                    {authSubmitting
-                      ? authMode === "signup"
-                        ? "Creating Account..."
-                        : "Signing In..."
-                      : authMode === "signup"
-                        ? "Create Local Account"
-                        : "Sign In to Workspace"}
-                  </button>
-                </form>
-              </article>
-
-              <article className="card">
-                <div className="card-header">
-                  <h2>Built for Trustworthy UMKM Operations</h2>
-                  <span className="status-pill status-active">LOCAL-FIRST</span>
-                </div>
-                <dl className="kv-list">
-                  <div>
-                    <dt>Tenant Isolation</dt>
-                    <dd>
-                      Every request verifies Better Auth EdDSA JWTs locally and enforces PostgreSQL membership,
-                      RBAC, and Row-Level Security.
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Deterministic Finance</dt>
-                    <dd>
-                      Money amounts use fixed-precision decimals (NUMERIC 18,4) with explicit timezone boundaries
-                      and transparent metric definitions.
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Guarded Intelligence</dt>
-                    <dd>
-                      Actuals, estimates, forecasts, and demo data are visibly distinguished. Consequential actions
-                      always require human approval.
-                    </dd>
-                  </div>
-                </dl>
-              </article>
-            </div>
-          </>
         ) : (
           <>
-            <section className="intro-block">
+            <section className="intro-block cascade-reveal reveal-0">
               <h1 className="page-title">
                 {tenantContext ? `${tenantContext.tenant_name} Operations Hub` : "CUANIH Operations Hub"}
               </h1>
@@ -436,7 +436,7 @@ export function DashboardShell() {
               </p>
             </section>
 
-            <nav aria-label="Operational dashboard sections">
+            <nav aria-label="Operational dashboard sections" className="cascade-reveal reveal-1">
               <div className="nav-bar" role="tablist" aria-label="Dashboard modules" onKeyDown={handleNavKeyDown}>
                 {NAV_TABS.map((tab) => (
                   <button
@@ -467,12 +467,12 @@ export function DashboardShell() {
                 Loading verified tenant permissions from Go Core API...
               </div>
             ) : !tenantContext ? (
-              <article className="card">
+              <article className="card cascade-reveal reveal-2">
                 <h2>No Active Tenant Membership Found</h2>
                 <p className="muted">
-                  Signed in as <span className="mono">{session.user.email}</span>, but no active tenant membership
+                  Signed in as <span className="mono">{session?.user.email}</span>, but no active tenant membership
                   was returned by <span className="mono">GET /api/v1/me</span>. Assign a tenant membership in
-                  PostgreSQL or inspect token diagnostics on the Auth Validation page.
+                  PostgreSQL or inspect token diagnostics on the Auth Diagnostics page.
                 </p>
                 <div className="action-row">
                   <button type="button" className="btn-primary" onClick={() => void loadIdentity()}>
@@ -484,7 +484,12 @@ export function DashboardShell() {
                 </div>
               </article>
             ) : (
-              <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`nav-tab-${activeTab}`}>
+              <div
+                key={activeTab}
+                id={`panel-${activeTab}`}
+                role="tabpanel"
+                aria-labelledby={`nav-tab-${activeTab}`}
+              >
                 {activeTab === "overview" ? (
                   <OverviewSection
                     tenant={tenantContext}
@@ -494,6 +499,7 @@ export function DashboardShell() {
                       setStartDate(s);
                       setEndDate(e);
                     }}
+                    onNavigate={(tab) => setActiveTab(tab)}
                   />
                 ) : null}
                 {activeTab === "commerce" ? <CommerceSection tenant={tenantContext} /> : null}
@@ -522,4 +528,3 @@ export function DashboardShell() {
     </div>
   );
 }
-

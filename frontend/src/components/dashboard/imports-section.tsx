@@ -120,9 +120,9 @@ export function ImportsSection({ tenant }: ImportsSectionProps) {
       ) : null}
 
       <div className="split-layout">
-        <article className="card">
+        <article className="card card-dense cascade-reveal reveal-0">
           <div className="card-header">
-            <h2 id="imports-heading">CSV Import History &amp; Row-Level Diagnostics</h2>
+            <h2 id="imports-heading">CSV Import History &amp; Diagnostics</h2>
             <span className="status-pill status-info">IDEMPOTENT SHA-256</span>
           </div>
 
@@ -229,7 +229,7 @@ export function ImportsSection({ tenant }: ImportsSectionProps) {
           ) : null}
         </article>
 
-        <article className="card">
+        <article className="card card-dense cascade-reveal reveal-1">
           <div className="card-header">
             <h3>Run Validated CSV Import</h3>
             <span className={canWrite ? "status-pill status-active" : "status-pill status-idle"}>
@@ -315,7 +315,7 @@ export function ImportsSection({ tenant }: ImportsSectionProps) {
         </article>
       </div>
 
-      <article className="card">
+      <article className="card card-dense cascade-reveal reveal-2">
         <div className="card-header">
           <h3>Versioned Datasets ({datasets.length})</h3>
           <span className="status-pill status-info">QUALITY GATED</span>
@@ -368,4 +368,3 @@ export function ImportsSection({ tenant }: ImportsSectionProps) {
     </section>
   );
 }
-

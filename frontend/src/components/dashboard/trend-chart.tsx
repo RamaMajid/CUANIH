@@ -24,11 +24,11 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
   }
 
   const width = 680;
-  const height = 220;
-  const padLeft = 64;
-  const padRight = 20;
-  const padTop = 20;
-  const padBottom = 34;
+  const height = 236;
+  const padLeft = 84;
+  const padRight = 24;
+  const padTop = 22;
+  const padBottom = 38;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
@@ -59,7 +59,6 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
   const toPolyline = (list: Array<{ x: number; y: number }>) =>
     list.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
 
-  // Uncertainty polygon for forecast points with lower/upper bounds
   const boundedForecast = forecastCoords.filter(
     (item) => typeof item.p.lower === "number" && typeof item.p.upper === "number",
   );
@@ -84,12 +83,12 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
       <div className="card-header">
         <h3>{title}</h3>
         <div className="action-row">
-          <span className="status-pill status-active">ACTUAL (Solid / Circle)</span>
+          <span className="status-pill status-active">ACTUAL: Solid / Circle</span>
           {estimateCoords.length > 0 ? (
-            <span className="status-pill status-warning">ESTIMATE (Dashed / Square)</span>
+            <span className="status-pill status-warning">ESTIMATE: Dashed / Square</span>
           ) : null}
           {forecastCoords.length > 0 ? (
-            <span className="status-pill status-info">FORECAST (Dotted / Diamond + Band)</span>
+            <span className="status-pill status-info">FORECAST: Dotted / Diamond</span>
           ) : null}
         </div>
       </div>
@@ -102,7 +101,6 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
       >
         <title>{title}</title>
 
-        {/* Horizontal gridlines and Y-axis ticks */}
         {tickValues.map((val, idx) => {
           const y = yFor(val);
           return (
@@ -116,11 +114,12 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
                 strokeWidth="1"
               />
               <text
-                x={padLeft - 8}
+                x={padLeft - 10}
                 y={y + 4}
                 textAnchor="end"
-                fill="var(--text-secondary)"
-                fontSize="11"
+                fill="var(--text-primary)"
+                fillOpacity="0.82"
+                fontSize="13"
                 fontFamily="var(--font-data)"
               >
                 {val.toLocaleString("en-US", { maximumFractionDigits: 1 })}
@@ -129,20 +128,19 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
           );
         })}
 
-        {/* Forecast uncertainty band */}
-        {bandPoints ? <polygon points={bandPoints} fill="var(--info)" fillOpacity="0.16" /> : null}
+        {bandPoints ? <polygon points={bandPoints} fill="var(--info)" fillOpacity="0.18" /> : null}
 
-        {/* Actual solid line */}
         {actualCoords.length >= 2 ? (
           <polyline
             fill="none"
             stroke="var(--brand-primary)"
             strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
             points={toPolyline(actualCoords)}
           />
         ) : null}
 
-        {/* Estimate dashed line */}
         {estimateCoords.length >= 2 ? (
           <polyline
             fill="none"
@@ -153,7 +151,6 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
           />
         ) : null}
 
-        {/* Forecast dotted line */}
         {forecastCoords.length >= 2 ? (
           <polyline
             fill="none"
@@ -164,9 +161,8 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
           />
         ) : null}
 
-        {/* Distinct marker shapes per provenance kind (never color alone) */}
         {actualCoords.map((pt) => (
-          <circle key={`a-${pt.idx}`} cx={pt.x} cy={pt.y} r="4" fill="var(--brand-primary)" />
+          <circle key={`a-${pt.idx}`} cx={pt.x} cy={pt.y} r="4.2" fill="var(--brand-primary)" />
         ))}
         {estimateCoords.map((pt) => (
           <rect
@@ -186,8 +182,14 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
           />
         ))}
 
-        {/* X-axis boundary labels */}
-        <text x={padLeft} y={height - 10} fill="var(--text-secondary)" fontSize="11" fontFamily="var(--font-data)">
+        <text
+          x={padLeft}
+          y={height - 10}
+          fill="var(--text-primary)"
+          fillOpacity="0.82"
+          fontSize="13"
+          fontFamily="var(--font-data)"
+        >
           {firstLabel}
         </text>
         {points.length > 2 ? (
@@ -195,8 +197,9 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
             x={padLeft + plotW / 2}
             y={height - 10}
             textAnchor="middle"
-            fill="var(--text-secondary)"
-            fontSize="11"
+            fill="var(--text-primary)"
+            fillOpacity="0.82"
+            fontSize="13"
             fontFamily="var(--font-data)"
           >
             {midLabel}
@@ -207,8 +210,9 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
             x={width - padRight}
             y={height - 10}
             textAnchor="end"
-            fill="var(--text-secondary)"
-            fontSize="11"
+            fill="var(--text-primary)"
+            fillOpacity="0.82"
+            fontSize="13"
             fontFamily="var(--font-data)"
           >
             {lastLabel}
@@ -224,4 +228,3 @@ export function TrendChart({ title, unitLabel, points }: TrendChartProps) {
     </div>
   );
 }
-
