@@ -1,10 +1,7 @@
-# Data pipelines
+# ML Engine Data Pipelines
 
-Place ingestion, validation, feature generation and dataset snapshot workflows here.
+Data quality, schema validation, and leakage prevention gates executed prior to forecasting and model evaluation:
 
-Requirements:
-- preserve source provenance;
-- validate schema and data quality;
-- prevent tenant data mixing;
-- make runs reproducible;
-- separate synthetic/demo data from real tenant data.
+- Verifies required columns, numeric/date parsing, duplicate ratios, and minimum observation counts.
+- Enforces chronological ordering and train/holdout split separation to prevent time-series leakage.
+- Preserves tenant boundaries and keeps `demo` datasets separated from real business data.
