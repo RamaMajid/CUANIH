@@ -40,7 +40,7 @@ def _quantile_edges(sorted_vals: list[float], bins: int) -> list[float]:
     n = len(sorted_vals)
     edges = [sorted_vals[0]]
     for i in range(1, bins):
-        idx = min(n - 1, int(round((i / bins) * (n - 1))))
+        idx = min(n - 1, round((i / bins) * (n - 1)))
         val = sorted_vals[idx]
         if val > edges[-1]:
             edges.append(val)
@@ -141,3 +141,4 @@ def evaluate_drift(req: DriftEvaluateRequest) -> DriftEvaluateResponse:
         recommended_action=action,
         evaluated_at_utc=now_iso,
     )
+
