@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/commerce"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/identity"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/audit"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/auth"
@@ -60,6 +61,7 @@ func run(logger *slog.Logger) error {
 		DB:             pool,
 		Verifier:       verifier,
 		Identity:       identity.NewPostgresRepository(pool),
+		Commerce:       commerce.NewPostgresRepository(pool),
 		Auditor:        audit.NewPostgresWriter(pool),
 		AllowedOrigins: cfg.AllowedOrigins,
 	})

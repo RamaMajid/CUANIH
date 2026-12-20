@@ -7,7 +7,7 @@ import (
 
 const (
 	corsAllowedMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-	corsAllowedHeaders = "Authorization, Content-Type, X-Request-ID"
+	corsAllowedHeaders = "Authorization, Content-Type, X-Request-ID, Idempotency-Key"
 	corsExposedHeaders = "X-Request-ID"
 	corsMaxAgeSeconds  = "600"
 )
@@ -60,4 +60,3 @@ func CORSMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
 		})
 	}
 }
-

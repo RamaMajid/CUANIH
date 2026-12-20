@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/commerce"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/identity"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/audit"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/auth"
@@ -24,6 +25,7 @@ type ServerDeps struct {
 	DB             DBPinger
 	Verifier       auth.Verifier
 	Identity       identity.Repository
+	Commerce       commerce.Repository
 	Auditor        audit.Writer
 	AllowedOrigins []string
 }
@@ -54,6 +56,8 @@ func NewHandler(deps ServerDeps) http.Handler {
 	idHandler := identity.NewHandler(deps.Identity, logger)
 	requireAuth := auth.RequireAuth(deps.Verifier)
 	requireTenantRead := tenancy.RequireTenantAccess(deps.Identity, deps.Auditor, logger, "tenant:read")
+	requireCommerceWrite := tenancy.RequireTenantAccess(deps.Identity, deps.Auditor, logger, "commerce:write")
+	requireTenantManage := tenancy.RequireTenantAccess(deps.Identity, deps.Auditor, logger, "tenant:manage")
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, healthResponse{
@@ -94,6 +98,31 @@ func NewHandler(deps ServerDeps) http.Handler {
 
 	mux.Handle("GET /api/v1/me", requireAuth(http.HandlerFunc(idHandler.HandleMe)))
 	mux.Handle("GET /api/v1/tenants/{tenant_id}/context", requireAuth(requireTenantRead(http.HandlerFunc(idHandler.HandleTenantContext))))
+
+	if deps.Commerce != nil {
+		commerceSvc := commerce.NewService(deps.Commerce, deps.Auditor, logger)
+		commerceHandler := commerce.NewHandler(commerceSvc, logger)
+
+		mux.Handle("PUT /api/v1/tenants/{tenant_id}/capabilities", requireAuth(requireTenantManage(http.HandlerFunc(commerceHandler.HandleUpdateCapabilities))))
+
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/products", requireAuth(requireTenantRead(http.HandlerFunc(commerceHandler.HandleListProducts))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/products", requireAuth(requireCommerceWrite(http.HandlerFunc(commerceHandler.HandleCreateProduct))))
+
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/customers", requireAuth(requireTenantRead(http.HandlerFunc(commerceHandler.HandleListCustomers))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/customers", requireAuth(requireCommerceWrite(http.HandlerFunc(commerceHandler.HandleCreateCustomer))))
+
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/suppliers", requireAuth(requireTenantRead(http.HandlerFunc(commerceHandler.HandleListSuppliers))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/suppliers", requireAuth(requireCommerceWrite(http.HandlerFunc(commerceHandler.HandleCreateSupplier))))
+
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/sales", requireAuth(requireTenantRead(http.HandlerFunc(commerceHandler.HandleListSales))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/sales", requireAuth(requireCommerceWrite(http.HandlerFunc(commerceHandler.HandleCreateSale))))
+
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/purchases", requireAuth(requireTenantRead(http.HandlerFunc(commerceHandler.HandleListPurchases))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/purchases", requireAuth(requireCommerceWrite(http.HandlerFunc(commerceHandler.HandleCreatePurchase))))
+
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/stock-movements", requireAuth(requireTenantRead(http.HandlerFunc(commerceHandler.HandleListStockMovements))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/stock-movements", requireAuth(requireCommerceWrite(http.HandlerFunc(commerceHandler.HandleCreateStockMovement))))
+	}
 
 	// Outer middleware order: RequestID -> Recovery -> Logging -> CORS -> Router.
 	var handler http.Handler = mux
