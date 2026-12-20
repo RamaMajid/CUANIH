@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS predictions;
+DROP TABLE IF EXISTS model_versions;
+DROP TABLE IF EXISTS models;
+DROP TABLE IF EXISTS experiments;

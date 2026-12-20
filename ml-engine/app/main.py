@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Query
 
 from app.analyst.tool_harness import (
     AnalystAskRequest,
@@ -6,6 +6,28 @@ from app.analyst.tool_harness import (
     ToolSpecResponse,
     list_allowlisted_tools,
     run_analyst_query,
+)
+from app.modelops.drift import (
+    DriftEvaluateRequest,
+    DriftEvaluateResponse,
+    evaluate_drift,
+)
+from app.modelops.registry import (
+    ExperimentCreateRequest,
+    ExperimentRecord,
+    ModelCreateRequest,
+    ModelOpsError,
+    ModelRecord,
+    ModelVersionCreateRequest,
+    ModelVersionRecord,
+    PredictionLineageResponse,
+    PredictionLogRequest,
+    PredictionRecord,
+    PromoteVersionRequest,
+    PromotionGateResponse,
+    RollbackResponse,
+    RollbackVersionRequest,
+    default_registry,
 )
 from app.models.commerce_demand import (
     DemandForecastRequest,
@@ -98,3 +120,64 @@ def analyst_list_tools() -> list[ToolSpecResponse]:
 @app.post("/api/v1/analyst/ask", response_model=AnalystAskResponse)
 def analyst_ask(payload: AnalystAskRequest) -> AnalystAskResponse:
     return run_analyst_query(payload)
+
+
+@app.post("/api/v1/modelops/experiments", response_model=ExperimentRecord, status_code=201)
+def modelops_register_experiment(payload: ExperimentCreateRequest) -> ExperimentRecord:
+    return default_registry.register_experiment(payload)
+
+
+@app.post("/api/v1/modelops/models", response_model=ModelRecord, status_code=201)
+def modelops_register_model(payload: ModelCreateRequest) -> ModelRecord:
+    try:
+        return default_registry.register_model(payload)
+    except ModelOpsError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/modelops/model-versions", response_model=ModelVersionRecord, status_code=201)
+def modelops_register_model_version(payload: ModelVersionCreateRequest) -> ModelVersionRecord:
+    try:
+        return default_registry.register_model_version(payload)
+    except ModelOpsError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/modelops/model-versions/{version_id}/promote", response_model=PromotionGateResponse)
+def modelops_promote_version(version_id: str, payload: PromoteVersionRequest) -> PromotionGateResponse:
+    try:
+        return default_registry.promote_version(version_id, payload)
+    except ModelOpsError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/modelops/model-versions/{version_id}/rollback", response_model=RollbackResponse)
+def modelops_rollback_version(version_id: str, payload: RollbackVersionRequest) -> RollbackResponse:
+    try:
+        return default_registry.rollback_version(version_id, payload)
+    except ModelOpsError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/modelops/predictions", response_model=PredictionRecord, status_code=201)
+def modelops_record_prediction(payload: PredictionLogRequest) -> PredictionRecord:
+    try:
+        return default_registry.record_prediction(payload)
+    except ModelOpsError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/modelops/predictions/{prediction_id}/lineage", response_model=PredictionLineageResponse)
+def modelops_prediction_lineage(
+    prediction_id: str,
+    tenant_id: str = Query(min_length=1),
+) -> PredictionLineageResponse:
+    try:
+        return default_registry.get_prediction_lineage(prediction_id, tenant_id)
+    except ModelOpsError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/modelops/drift/evaluate", response_model=DriftEvaluateResponse)
+def modelops_evaluate_drift(payload: DriftEvaluateRequest) -> DriftEvaluateResponse:
+    return evaluate_drift(payload)
