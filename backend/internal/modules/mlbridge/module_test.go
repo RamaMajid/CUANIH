@@ -134,3 +134,45 @@ func TestHandler_DegradesGracefullyWhenMLEngineUnavailable(t *testing.T) {
 		t.Fatalf("503 response must not leak internal ML engine URL: %s", rec.Body.String())
 	}
 }
+
+func TestHandler_SendsInternalServiceTokenAndHandles401(t *testing.T) {
+	t.Parallel()
+	tenantA := uuid.New()
+	var seenToken string
+
+	mlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenToken = r.Header.Get(InternalTokenHeader)
+		if seenToken != "expected-secret-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer mlSrv.Close()
+
+	// Valid token succeeds
+	hValid := NewHandler(NewHTTPClient(mlSrv.URL, 3*time.Second).WithInternalToken("expected-secret-token"), nil, nil)
+	reqOk := withVerifiedContext(
+		httptest.NewRequest(http.MethodPost, "/api/v1/tenants/"+tenantA.String()+"/intelligence/drift-evaluate", bytes.NewBufferString(`{}`)),
+		tenantA, "owner-1",
+	)
+	recOk := httptest.NewRecorder()
+	hValid.ForwardTo("drift_evaluate", "/api/v1/modelops/drift/evaluate").ServeHTTP(recOk, reqOk)
+	if recOk.Code != http.StatusOK || seenToken != "expected-secret-token" {
+		t.Fatalf("expected 200 with internal token header, got code=%d token=%q", recOk.Code, seenToken)
+	}
+
+	// Wrong token maps to 503 ML_ENGINE_AUTH_ERROR
+	hBad := NewHandler(NewHTTPClient(mlSrv.URL, 3*time.Second).WithInternalToken("wrong-token"), nil, nil)
+	reqBad := withVerifiedContext(
+		httptest.NewRequest(http.MethodPost, "/api/v1/tenants/"+tenantA.String()+"/intelligence/drift-evaluate", bytes.NewBufferString(`{}`)),
+		tenantA, "owner-1",
+	)
+	recBad := httptest.NewRecorder()
+	hBad.ForwardTo("drift_evaluate", "/api/v1/modelops/drift/evaluate").ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusServiceUnavailable || !strings.Contains(recBad.Body.String(), "ML_ENGINE_AUTH_ERROR") {
+		t.Fatalf("expected 503 ML_ENGINE_AUTH_ERROR, got %d (%s)", recBad.Code, recBad.Body.String())
+	}
+}

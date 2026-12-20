@@ -1,4 +1,8 @@
+import hmac
+import os
+
 from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 
 from app.analyst.tool_harness import (
     AnalystAskRequest,
@@ -64,6 +68,30 @@ app = FastAPI(
     version="0.1.0",
     description="Data science, model training/evaluation and inference service.",
 )
+
+
+INTERNAL_TOKEN_HEADER = "X-Internal-Service-Token"
+
+
+@app.middleware("http")
+async def enforce_internal_service_auth(request: Request, call_next) -> Response:
+    if request.url.path.startswith("/api/v1/"):
+        expected = os.getenv("ML_ENGINE_INTERNAL_TOKEN", "").strip()
+        app_env = os.getenv("APP_ENV", "local").strip().lower()
+        if not expected:
+            if app_env == "production":
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": "ML internal service token is not configured for production"},
+                )
+        else:
+            provided = request.headers.get(INTERNAL_TOKEN_HEADER, "").strip()
+            if not provided or not hmac.compare_digest(provided, expected):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "unauthorized internal service request"},
+                )
+    return await call_next(request)
 
 
 @app.middleware("http")

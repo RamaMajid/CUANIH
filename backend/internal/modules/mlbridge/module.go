@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	maxRequestBytes  = 2 << 20 // 2 MiB bounded payload
-	maxResponseBytes = 4 << 20 // 4 MiB bounded response
+	maxRequestBytes     = 2 << 20 // 2 MiB bounded payload
+	maxResponseBytes    = 4 << 20 // 4 MiB bounded response
+	InternalTokenHeader = "X-Internal-Service-Token"
 )
 
 // ErrUnavailable indicates the optional Python ML engine is unreachable or returned a 5xx failure.
@@ -33,8 +34,9 @@ type Client interface {
 
 // HTTPClient implements Client over HTTP/1.1 with strict timeouts and bounded reads.
 type HTTPClient struct {
-	baseURL    string
-	httpClient *http.Client
+	baseURL       string
+	internalToken string
+	httpClient    *http.Client
 }
 
 // NewHTTPClient creates a bounded-timeout ML Engine HTTP bridge client.
@@ -48,6 +50,14 @@ func NewHTTPClient(baseURL string, timeout time.Duration) *HTTPClient {
 			Timeout: timeout,
 		},
 	}
+}
+
+// WithInternalToken configures a shared service token sent as X-Internal-Service-Token on every upstream call.
+func (c *HTTPClient) WithInternalToken(token string) *HTTPClient {
+	if c != nil {
+		c.internalToken = strings.TrimSpace(token)
+	}
+	return c
 }
 
 func (c *HTTPClient) PostJSON(ctx context.Context, path string, payload map[string]any, requestID string) (int, []byte, error) {
@@ -65,6 +75,9 @@ func (c *HTTPClient) PostJSON(ctx context.Context, path string, payload map[stri
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	if c.internalToken != "" {
+		req.Header.Set(InternalTokenHeader, c.internalToken)
+	}
 	if requestID != "" {
 		req.Header.Set(httpx.RequestIDHeader, requestID)
 	}
@@ -167,8 +180,19 @@ func (h *Handler) ForwardTo(actionName, mlPath string) http.HandlerFunc {
 			return
 		}
 
+		if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			h.logger.ErrorContext(r.Context(), "ml engine rejected internal service credentials",
+				slog.String("request_id", reqID),
+				slog.String("action", actionName),
+				slog.Int("upstream_status", status),
+			)
+			httpx.WriteError(w, r, http.StatusServiceUnavailable, "ML_ENGINE_AUTH_ERROR", "ML intelligence service authentication failed; verify internal service token configuration")
+			return
+		}
+
 		if status >= 400 && status < 500 {
-			httpx.WriteError(w, r, http.StatusUnprocessableEntity, "ML_VALIDATION_ERROR", "ML intelligence payload failed validation")
+			msg := extractSafeValidationDetail(body)
+			httpx.WriteError(w, r, http.StatusUnprocessableEntity, "ML_VALIDATION_ERROR", msg)
 			return
 		}
 
@@ -179,6 +203,38 @@ func (h *Handler) ForwardTo(actionName, mlPath string) http.HandlerFunc {
 		w.WriteHeader(status)
 		_, _ = w.Write(body)
 	}
+}
+
+func extractSafeValidationDetail(body []byte) string {
+	const fallback = "ML intelligence payload failed validation"
+	if len(body) == 0 {
+		return fallback
+	}
+	var parsed struct {
+		Detail any `json:"detail"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil || parsed.Detail == nil {
+		return fallback
+	}
+	switch d := parsed.Detail.(type) {
+	case string:
+		trimmed := strings.TrimSpace(d)
+		if trimmed != "" && len(trimmed) <= 240 {
+			return trimmed
+		}
+	case []any:
+		if len(d) > 0 {
+			if first, ok := d[0].(map[string]any); ok {
+				if m, ok := first["msg"].(string); ok && strings.TrimSpace(m) != "" {
+					msg := strings.TrimSpace(m)
+					if len(msg) <= 240 {
+						return "ML validation error: " + msg
+					}
+				}
+			}
+		}
+	}
+	return fallback
 }
 
 func (h *Handler) recordAudit(ctx context.Context, tc tenancy.TenantContext, actorUserID, requestID, action, outcome string, meta map[string]any) {
