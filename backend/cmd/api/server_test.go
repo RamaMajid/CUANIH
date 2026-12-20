@@ -314,3 +314,26 @@ func TestServer_ReadyReturns503WhenDatabaseDown(t *testing.T) {
 		}
 	}
 }
+
+func TestServer_HealthAndMetricsEmitSecurityHeadersWithoutLeakingSecrets(t *testing.T) {
+	t.Parallel()
+
+	handler := NewHandler(ServerDeps{DB: fakePinger{}})
+
+	for _, path := range []string{"/health", "/metrics"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s returned %d, want 200", path, rec.Code)
+		}
+		if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("X-Frame-Options") != "DENY" {
+			t.Fatalf("%s missing baseline security headers: %+v", path, rec.Header())
+		}
+		lower := strings.ToLower(rec.Body.String())
+		for _, sensitive := range []string{"postgres://", "password", "secret", "bearer", "jwks"} {
+			if strings.Contains(lower, sensitive) {
+				t.Fatalf("%s leaked sensitive token %q: %s", path, sensitive, rec.Body.String())
+			}
+		}
+	}
+}

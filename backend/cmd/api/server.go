@@ -62,6 +62,7 @@ func NewHandler(deps ServerDeps) http.Handler {
 	}
 
 	mux := http.NewServeMux()
+	metrics := httpx.NewOperationalMetrics()
 	idHandler := identity.NewHandler(deps.Identity, logger)
 	requireAuth := auth.RequireAuth(deps.Verifier)
 	requireTenantRead := tenancy.RequireTenantAccess(deps.Identity, deps.Auditor, logger, "tenant:read")
@@ -76,6 +77,8 @@ func NewHandler(deps ServerDeps) http.Handler {
 			Service: "cuanih-api",
 		})
 	})
+
+	mux.Handle("GET /metrics", metrics)
 
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
 		checkCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -181,10 +184,12 @@ func NewHandler(deps ServerDeps) http.Handler {
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/analyst/ask", requireAuth(requireTenantRead(http.HandlerFunc(aiHandler.HandleAsk))))
 	}
 
-	// Outer middleware order: RequestID -> Recovery -> Logging -> CORS -> Router.
+	// Outer middleware order: RequestID -> Recovery -> SecurityHeaders -> Metrics -> Logging -> CORS -> Router.
 	var handler http.Handler = mux
 	handler = httpx.CORSMiddleware(deps.AllowedOrigins)(handler)
 	handler = httpx.LoggingMiddleware(logger)(handler)
+	handler = metrics.Middleware(handler)
+	handler = httpx.SecurityHeadersMiddleware(handler)
 	handler = httpx.RecoveryMiddleware(logger)(handler)
 	handler = httpx.RequestIDMiddleware(handler)
 	return handler
