@@ -1,5 +1,5 @@
-import { AuthValidationPanel } from "@/components/auth-validation-panel";
+import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 
 export default function HomePage() {
-  return <AuthValidationPanel />;
+  return <DashboardShell />;
 }
