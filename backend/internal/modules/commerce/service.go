@@ -94,6 +94,10 @@ func NewService(repo Repository, auditor audit.Writer, logger *slog.Logger) *Ser
 	}
 }
 
+func (s *Service) GetCapabilities(ctx context.Context, tenantID uuid.UUID) (Capabilities, error) {
+	return s.repo.GetCapabilities(ctx, tenantID)
+}
+
 func (s *Service) UpdateCapabilities(ctx context.Context, tenantID uuid.UUID, actorUserID, requestID string, caps Capabilities) (Capabilities, error) {
 	updated, err := s.repo.UpsertCapabilities(ctx, tenantID, caps)
 	if err != nil {

@@ -10,6 +10,7 @@ import {
   createStockMovement,
   createSupplier,
   Customer,
+  getCapabilities,
   listCustomers,
   listProducts,
   listPurchases,
@@ -95,13 +96,13 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const [pRes, sRes, cRes, supRes, purRes, mvRes] = await Promise.all([
+    const [pRes, sRes, cRes, supRes, purRes, capRes] = await Promise.all([
       listProducts(tenant.tenant_id),
       listSales(tenant.tenant_id),
       listCustomers(tenant.tenant_id),
       listSuppliers(tenant.tenant_id),
       listPurchases(tenant.tenant_id),
-      listStockMovements(tenant.tenant_id),
+      getCapabilities(tenant.tenant_id),
     ]);
 
     if (!pRes.ok || !sRes.ok) {
@@ -117,17 +118,20 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
     setSuppliers(supRes.ok ? supRes.data.items : []);
     setPurchases(purRes.ok ? purRes.data.items : []);
 
-    if (mvRes.ok) {
-      setStockMovements(mvRes.data.items);
-      setInventoryEnabled(true);
-      setStockDisabledReason(null);
-    } else if (mvRes.status === 409 || mvRes.status === 403) {
-      setStockMovements([]);
-      setInventoryEnabled(false);
-      setStockDisabledReason(mvRes.error.message);
+    const invOn = capRes.ok ? capRes.data.inventory : false;
+    setInventoryEnabled(invOn);
+    if (invOn) {
+      const mvRes = await listStockMovements(tenant.tenant_id);
+      if (mvRes.ok) {
+        setStockMovements(mvRes.data.items);
+        setStockDisabledReason(null);
+      } else {
+        setStockMovements([]);
+        setStockDisabledReason(mvRes.error.message);
+      }
     } else {
       setStockMovements([]);
-      setStockDisabledReason(mvRes.error.message);
+      setStockDisabledReason("Inventory tracking is disabled for this tenant.");
     }
 
     if (pRes.data.items.length > 0) {

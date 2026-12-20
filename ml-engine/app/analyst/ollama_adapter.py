@@ -24,7 +24,7 @@ class OllamaAdapter:
         self,
         base_url: str | None = None,
         model: str | None = None,
-        timeout_sec: float = 5.0,
+        timeout_sec: float = 60.0,
     ) -> None:
         self.base_url = (base_url if base_url is not None else os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")).rstrip("/")
         self.model = (model if model is not None else os.getenv("OLLAMA_MODEL", "")).strip()
@@ -68,11 +68,12 @@ class OllamaAdapter:
             {
                 "model": self.model,
                 "stream": False,
+                "think": False,
                 "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                "options": {"temperature": 0.0},
+                "options": {"temperature": 0.0, "num_predict": 256},
             }
         ).encode("utf-8")
 
