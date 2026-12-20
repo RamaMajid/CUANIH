@@ -1,22 +1,16 @@
-# Business modules
+# Backend Business Modules
 
-Suggested module layout after architecture validation:
+Each module owns its HTTP handlers, application services, domain models, and tenant-scoped persistence interfaces:
 
 ```text
-modules/
-  identity/
-  tenancy/
-  authorization/
-  audit/
-  catalog/
-  sales/
-  purchasing/
-  inventory/
-  finance/
-  imports/
-  analytics/
-  recommendations/
-  ai_tools/
+internal/modules/
+├── identity/    # /api/v1/me and tenant context resolution
+├── commerce/    # Catalog, sales, customers, suppliers, purchases, optional stock movements & capabilities
+├── finance/     # Accounts, categories, transactions, decimal cash-flow summaries & reconciliation
+├── dataeng/     # Idempotent SHA-256 CSV imports, row-level errors & versioned datasets
+├── decisions/   # What-if scenarios, feasibility tracking & owner approval gates
+├── analyst/     # Allowlisted read-only tools, prompt-injection guards & local AI analyst bridge
+└── mlbridge/    # Authenticated Go-to-ML Engine HTTP proxy endpoints
 ```
 
-Each module should own its application use cases, domain types and persistence interfaces. Avoid circular imports and cross-module table writes.
+Avoid circular imports and direct cross-module table writes. All tenant-owned queries must scope strictly by verified `tenant_id` inside RLS-protected transactions.
