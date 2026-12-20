@@ -352,7 +352,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
 
   return (
     <section aria-labelledby="commerce-heading" className="main-grid">
-      <div className="card-header">
+      <div className="card-header cascade-reveal reveal-0">
         <div>
           <h2 id="commerce-heading">Commerce Operations</h2>
           <p className="muted">
@@ -398,7 +398,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
       {subTab === "catalog" ? (
         <div id="commerce-panel-catalog" role="tabpanel" aria-labelledby="commerce-tab-catalog" className="main-grid">
           <div className="split-layout">
-            <article className="card">
+            <article className="card card-dense cascade-reveal reveal-1">
               <div className="card-header">
                 <h3>Product &amp; Service Catalog</h3>
                 <span className="status-pill status-active">ACTUAL: {products.length} items</span>
@@ -442,7 +442,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
               )}
             </article>
 
-            <article className="card">
+            <article className="card card-dense cascade-reveal reveal-2">
               <div className="card-header">
                 <h3>Add Catalog Item</h3>
                 <span className={canWrite ? "status-pill status-active" : "status-pill status-idle"}>
@@ -535,7 +535,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
           </div>
 
           <div className="split-layout">
-            <article className="card">
+            <article className="card card-dense cascade-reveal reveal-3">
               <div className="card-header">
                 <h3>Recent Sales Ledger</h3>
                 <span className="status-pill status-active">ACTUAL: {sales.length} orders</span>
@@ -579,7 +579,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
               )}
             </article>
 
-            <article className="card">
+            <article className="card card-dense cascade-reveal reveal-4">
               <div className="card-header">
                 <h3>Record Manual Sale</h3>
                 <span className="status-pill status-info">DECIMAL SAFE</span>
@@ -648,7 +648,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
 
       {subTab === "parties" ? (
         <div id="commerce-panel-parties" role="tabpanel" aria-labelledby="commerce-tab-parties" className="workspace-columns">
-          <article className="card">
+          <article className="card card-dense cascade-reveal reveal-1">
             <div className="card-header">
               <h3>Customers ({customers.length})</h3>
               <span className="status-pill status-active">ACTUAL</span>
@@ -714,7 +714,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
             )}
           </article>
 
-          <article className="card">
+          <article className="card card-dense cascade-reveal reveal-2">
             <div className="card-header">
               <h3>Suppliers ({suppliers.length})</h3>
               <span className="status-pill status-active">ACTUAL</span>
@@ -784,7 +784,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
 
       {subTab === "purchases" ? (
         <div id="commerce-panel-purchases" role="tabpanel" aria-labelledby="commerce-tab-purchases" className="split-layout">
-          <article className="card">
+          <article className="card card-dense cascade-reveal reveal-1">
             <div className="card-header">
               <h3>Purchases Ledger ({purchases.length})</h3>
               <span className="status-pill status-active">ACTUAL</span>
@@ -821,7 +821,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
             )}
           </article>
 
-          <article className="card">
+          <article className="card card-dense cascade-reveal reveal-2">
             <div className="card-header">
               <h3>Record Manual Purchase</h3>
               <span className={canWrite ? "status-pill status-active" : "status-pill status-idle"}>
@@ -900,7 +900,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
 
       {subTab === "inventory" ? (
         <div id="commerce-panel-inventory" role="tabpanel" aria-labelledby="commerce-tab-inventory" className="main-grid">
-          <article className="card">
+          <article className="card cascade-reveal reveal-1">
             <div className="card-header">
               <div>
                 <h3>Tenant Workflow Capabilities</h3>
@@ -939,7 +939,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
             </div>
           ) : (
             <div className="split-layout">
-              <article className="card">
+              <article className="card card-dense cascade-reveal reveal-2">
                 <div className="card-header">
                   <h3>Stock Movements ({stockMovements.length})</h3>
                   <span className="status-pill status-active">ACTUAL</span>
@@ -984,7 +984,7 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
                 )}
               </article>
 
-              <article className="card">
+              <article className="card card-dense cascade-reveal reveal-3">
                 <div className="card-header">
                   <h3>Record Stock Movement</h3>
                   <span className={canWrite ? "status-pill status-active" : "status-pill status-idle"}>

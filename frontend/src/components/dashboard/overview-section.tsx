@@ -1,33 +1,94 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   CashFlowSummaryResponse,
   fetchCashFlowSummary,
+  FinanceTransaction,
   listDatasets,
+  listFinanceTransactions,
   listProducts,
   listSales,
   listScenarios,
+  MetricDefinition,
   TenantContextResponse,
 } from "@/lib/api-client";
+
+import type { SectionId } from "./dashboard-shell";
+import { ChartDataPoint, TrendChart } from "./trend-chart";
 
 interface OverviewSectionProps {
   tenant: TenantContextResponse;
   startDate: string;
   endDate: string;
   onDateRangeChange: (start: string, end: string) => void;
+  onNavigate?: (tab: SectionId) => void;
 }
 
 interface SnapshotState {
   loading: boolean;
   error: string | null;
   cashflow: CashFlowSummaryResponse | null;
+  transactions: FinanceTransaction[];
   productCount: number;
   saleCount: number;
   pendingScenarios: number;
   datasetCount: number;
   demoDatasetCount: number;
+}
+
+interface FriendlyMetricCopy {
+  title: string;
+  category: string;
+  badgeClass: string;
+  summary: string;
+}
+
+const FRIENDLY_METRIC_MAP: Record<string, FriendlyMetricCopy> = {
+  total_income: {
+    title: "Total Income",
+    category: "INFLOW",
+    badgeClass: "status-pill status-active",
+    summary: "Money received from completed sales and other business inflows during the selected period.",
+  },
+  total_expense: {
+    title: "Total Expense",
+    category: "OUTFLOW",
+    badgeClass: "status-pill status-warning",
+    summary: "Money spent on inventory, operating costs, and other business outflows during the selected period.",
+  },
+  net_cash_flow: {
+    title: "Net Cash Flow",
+    category: "SUMMARY",
+    badgeClass: "status-pill status-info",
+    summary: "The difference between your total income and total expenses for the selected period.",
+  },
+  account_closing_balance: {
+    title: "Closing Balance",
+    category: "BALANCE",
+    badgeClass: "status-pill status-idle",
+    summary: "Your reconciled cash position after applying period inflows and outflows to opening account balances.",
+  },
+  closing_balance: {
+    title: "Closing Balance",
+    category: "BALANCE",
+    badgeClass: "status-pill status-idle",
+    summary: "Your reconciled cash position after applying period inflows and outflows to opening account balances.",
+  },
+};
+
+function describeMetric(def: MetricDefinition): FriendlyMetricCopy {
+  const known = FRIENDLY_METRIC_MAP[def.key];
+  if (known) {
+    return known;
+  }
+  return {
+    title: def.label,
+    category: "METRIC",
+    badgeClass: "status-pill status-idle",
+    summary: "Verified business figure computed deterministically from your tenant ledger.",
+  };
 }
 
 function formatMoney(amount: string, currency: string): string {
@@ -43,11 +104,13 @@ export function OverviewSection({
   startDate,
   endDate,
   onDateRangeChange,
+  onNavigate,
 }: OverviewSectionProps) {
   const [state, setState] = useState<SnapshotState>({
     loading: true,
     error: null,
     cashflow: null,
+    transactions: [],
     productCount: 0,
     saleCount: 0,
     pendingScenarios: 0,
@@ -57,8 +120,9 @@ export function OverviewSection({
 
   const loadSnapshot = useCallback(async () => {
     setState((prev) => ({ ...prev, loading: true, error: null }));
-    const [cfRes, prodRes, saleRes, scRes, dsRes] = await Promise.all([
+    const [cfRes, txRes, prodRes, saleRes, scRes, dsRes] = await Promise.all([
       fetchCashFlowSummary(tenant.tenant_id, startDate, endDate),
+      listFinanceTransactions(tenant.tenant_id),
       listProducts(tenant.tenant_id),
       listSales(tenant.tenant_id),
       listScenarios(tenant.tenant_id),
@@ -81,6 +145,7 @@ export function OverviewSection({
       loading: false,
       error: null,
       cashflow: cfRes.data,
+      transactions: txRes.ok ? txRes.data.items : [],
       productCount: prodRes.ok ? prodRes.data.total : 0,
       saleCount: saleRes.ok ? saleRes.data.total : 0,
       pendingScenarios: scenarios.filter((s) => s.approval_status === "pending_approval").length,
@@ -93,49 +158,70 @@ export function OverviewSection({
     void loadSnapshot();
   }, [loadSnapshot]);
 
+  const cashflowTrendPoints: ChartDataPoint[] = useMemo(() => {
+    const byDate = new Map<string, number>();
+    for (const tx of state.transactions) {
+      const dateStr = tx.occurred_at.slice(0, 10);
+      if (dateStr < startDate || dateStr > endDate) {
+        continue;
+      }
+      const amt = Number(tx.amount);
+      if (!Number.isFinite(amt)) {
+        continue;
+      }
+      const signed = tx.direction === "income" ? amt : -amt;
+      byDate.set(dateStr, (byDate.get(dateStr) ?? 0) + signed);
+    }
+    return Array.from(byDate.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-14)
+      .map(([date, net]) => ({
+        label: date.slice(5),
+        value: net,
+        kind: "actual" as const,
+      }));
+  }, [state.transactions, startDate, endDate]);
+
   const cf = state.cashflow;
 
   return (
     <section aria-labelledby="overview-heading" className="main-grid">
-      <div className="provenance-strip" role="note" aria-label="Data provenance legend">
-        <strong>Data Provenance Labels:</strong>
-        <span className="status-pill status-active">ACTUAL: Verified Ledger</span>
-        <span className="status-pill status-info">ESTIMATE: Rule-Based</span>
-        <span className="status-pill status-warning">FORECAST: Model Projection</span>
-        <span className="status-pill status-idle">DEMO: Non-Production Sample</span>
-      </div>
-
-      <article className="card">
+      {/* Row 1: Operational Controls & Compact Provenance Legend */}
+      <article className="card cascade-reveal reveal-0">
         <div className="card-header">
           <div>
             <h2 id="overview-heading">Operational &amp; Cash-Flow Overview</h2>
             <p className="muted">
-              Tenant timezone: <span className="mono">{tenant.timezone}</span>, currency:{" "}
-              <span className="mono">{tenant.currency}</span>, active role:{" "}
-              <span className="mono">{tenant.role}</span>.
+              Timezone: <span className="mono">{tenant.timezone}</span> | Currency:{" "}
+              <span className="mono">{tenant.currency}</span> | Role:{" "}
+              <span className="mono">{tenant.role}</span>
             </p>
           </div>
           <div className="action-row">
-            <label htmlFor="overview-start" className="stage-tag">
-              From
-            </label>
-            <input
-              id="overview-start"
-              type="date"
-              className="tenant-select mono"
-              value={startDate}
-              onChange={(e) => onDateRangeChange(e.target.value, endDate)}
-            />
-            <label htmlFor="overview-end" className="stage-tag">
-              To
-            </label>
-            <input
-              id="overview-end"
-              type="date"
-              className="tenant-select mono"
-              value={endDate}
-              onChange={(e) => onDateRangeChange(startDate, e.target.value)}
-            />
+            <span className="date-field-inline">
+              <label htmlFor="overview-start" className="stage-tag">
+                From
+              </label>
+              <input
+                id="overview-start"
+                type="date"
+                className="tenant-select mono"
+                value={startDate}
+                onChange={(e) => onDateRangeChange(e.target.value, endDate)}
+              />
+            </span>
+            <span className="date-field-inline">
+              <label htmlFor="overview-end" className="stage-tag">
+                To
+              </label>
+              <input
+                id="overview-end"
+                type="date"
+                className="tenant-select mono"
+                value={endDate}
+                onChange={(e) => onDateRangeChange(startDate, e.target.value)}
+              />
+            </span>
             <button
               type="button"
               className="btn-secondary"
@@ -147,103 +233,247 @@ export function OverviewSection({
           </div>
         </div>
 
+        <div className="action-row" role="note" aria-label="Data provenance legend">
+          <span className="stage-tag">Data labels:</span>
+          <span className="status-pill status-active">ACTUAL: Verified Ledger</span>
+          <span className="status-pill status-info">ESTIMATE: Rule-Based</span>
+          <span className="status-pill status-warning">FORECAST: Projection</span>
+          <span className="status-pill status-idle">DEMO: Non-Production</span>
+        </div>
+
         {state.error ? (
           <p className="alert alert-danger" role="alert">
             {state.error}
           </p>
         ) : null}
-
-        {state.loading && !cf ? (
-          <div className="empty-state" role="status">
-            Loading deterministic tenant ledger and operational counts...
-          </div>
-        ) : cf ? (
-          <>
-            <div className="kpi-grid">
-              <div className="kpi-card">
-                <div className="kpi-label">
-                  <span>Total Income</span>
-                  <span className="status-pill status-active">ACTUAL</span>
-                </div>
-                <div className="kpi-value">{formatMoney(cf.total_income, cf.currency_code)}</div>
-                <div className="kpi-meta">
-                  Range: <span className="mono">{cf.window.from_date}</span> to{" "}
-                  <span className="mono">{cf.window.to_date}</span>
-                </div>
-              </div>
-
-              <div className="kpi-card">
-                <div className="kpi-label">
-                  <span>Total Expense</span>
-                  <span className="status-pill status-active">ACTUAL</span>
-                </div>
-                <div className="kpi-value">{formatMoney(cf.total_expense, cf.currency_code)}</div>
-                <div className="kpi-meta">
-                  Recorded transactions: <span className="mono">{cf.transaction_count}</span>
-                </div>
-              </div>
-
-              <div className="kpi-card kpi-highlight">
-                <div className="kpi-label">
-                  <span>Net Cash Flow</span>
-                  <span
-                    className={
-                      cf.reconciliation.balanced ? "status-pill status-active" : "status-pill status-danger"
-                    }
-                  >
-                    {cf.reconciliation.balanced ? "ACTUAL: RECONCILED" : "CHECK RECONCILIATION"}
-                  </span>
-                </div>
-                <div className="kpi-value">{formatMoney(cf.net_cash_flow, cf.currency_code)}</div>
-                <div className="kpi-meta">Deterministic backend decimal calculation</div>
-              </div>
-
-              <div className="kpi-card">
-                <div className="kpi-label">
-                  <span>Operational Footprint</span>
-                  <span className="status-pill status-info">ACTUAL</span>
-                </div>
-                <div className="kpi-value">
-                  {state.productCount} SKUs / {state.saleCount} Sales
-                </div>
-                <div className="kpi-meta">
-                  Pending scenario approvals: <span className="mono">{state.pendingScenarios}</span>, Datasets:{" "}
-                  <span className="mono">{state.datasetCount}</span>
-                  {state.demoDatasetCount > 0 ? ` (${state.demoDatasetCount} DEMO)` : ""}
-                </div>
-              </div>
-            </div>
-
-            {cf.transaction_count === 0 ? (
-              <div className="empty-state">
-                No financial transactions recorded for <span className="mono">{cf.window.from_date}</span> to{" "}
-                <span className="mono">{cf.window.to_date}</span>. Record entries in the Finance tab or import a CSV
-                in Imports to populate live metrics. CUANIH never invents sample figures.
-              </div>
-            ) : null}
-
-            <div className="card card-subtle">
-              <div className="card-header">
-                <h3>Deterministic Metric Definitions</h3>
-                <span className="status-pill status-info">TRANSPARENCY</span>
-              </div>
-              <dl className="kv-list">
-                {cf.metric_definitions.map((def) => (
-                  <div key={def.key}>
-                    <dt className="mono">
-                      {def.label} ({def.key})
-                    </dt>
-                    <dd>
-                      <span className="mono">{def.formula}</span>: {def.rules}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </>
-        ) : null}
       </article>
+
+      {state.loading && !cf ? (
+        <div className="empty-state" role="status">
+          Loading verified tenant ledger and operational metrics...
+        </div>
+      ) : cf ? (
+        <>
+          {/* Row 2: 12-Column Primary KPI Bento Grid */}
+          <div className="bento-grid-12">
+            <article className="kpi-card kpi-highlight bento-span-6 cascade-reveal reveal-1">
+              <div className="kpi-label">
+                <span>Net Cash Flow</span>
+                <span
+                  className={
+                    cf.reconciliation.balanced ? "status-pill status-active" : "status-pill status-danger"
+                  }
+                >
+                  {cf.reconciliation.balanced ? "ACTUAL: RECONCILED" : "CHECK RECONCILIATION"}
+                </span>
+              </div>
+              <div className="kpi-value kpi-value-hero">
+                {formatMoney(cf.net_cash_flow, cf.currency_code)}
+              </div>
+              <div className="kpi-meta">
+                Closing balance: <span className="mono">{formatMoney(cf.reconciliation.total_closing_balance, cf.currency_code)}</span>{" "}
+                | Range: <span className="mono">{cf.window.from_date}</span> to{" "}
+                <span className="mono">{cf.window.to_date}</span>
+              </div>
+            </article>
+
+            <article className="kpi-card bento-span-3 cascade-reveal reveal-2">
+              <div className="kpi-label">
+                <span>Total Income</span>
+                <span className="status-pill status-active">ACTUAL</span>
+              </div>
+              <div className="kpi-value">{formatMoney(cf.total_income, cf.currency_code)}</div>
+              <div className="kpi-meta">Verified inflows for selected period</div>
+            </article>
+
+            <article className="kpi-card bento-span-3 cascade-reveal reveal-3">
+              <div className="kpi-label">
+                <span>Total Expense</span>
+                <span className="status-pill status-warning">ACTUAL</span>
+              </div>
+              <div className="kpi-value">{formatMoney(cf.total_expense, cf.currency_code)}</div>
+              <div className="kpi-meta">
+                Recorded transactions: <span className="mono">{cf.transaction_count}</span>
+              </div>
+            </article>
+
+            <article className="kpi-card bento-span-3 cascade-reveal reveal-4">
+              <div className="kpi-label">
+                <span>Catalog Items</span>
+                <span className="status-pill status-info">ACTUAL</span>
+              </div>
+              <div className="kpi-value">{state.productCount} SKUs</div>
+              <div className="kpi-meta">Active products &amp; services</div>
+            </article>
+
+            <article className="kpi-card bento-span-3 cascade-reveal reveal-4">
+              <div className="kpi-label">
+                <span>Recorded Sales</span>
+                <span className="status-pill status-active">ACTUAL</span>
+              </div>
+              <div className="kpi-value">{state.saleCount} Orders</div>
+              <div className="kpi-meta">Manual &amp; imported commerce sales</div>
+            </article>
+
+            <article className="kpi-card bento-span-3 cascade-reveal reveal-5">
+              <div className="kpi-label">
+                <span>Import Datasets</span>
+                <span className="status-pill status-idle">QUALITY GATED</span>
+              </div>
+              <div className="kpi-value">{state.datasetCount} Sets</div>
+              <div className="kpi-meta">
+                {state.demoDatasetCount > 0
+                  ? `${state.demoDatasetCount} marked DEMO`
+                  : "No demo datasets active"}
+              </div>
+            </article>
+
+            <article className="kpi-card bento-span-3 cascade-reveal reveal-5">
+              <div className="kpi-label">
+                <span>Pending Scenarios</span>
+                <span
+                  className={
+                    state.pendingScenarios > 0 ? "status-pill status-warning" : "status-pill status-active"
+                  }
+                >
+                  {state.pendingScenarios > 0 ? "NEEDS REVIEW" : "CLEAR"}
+                </span>
+              </div>
+              <div className="kpi-value">{state.pendingScenarios} Pending</div>
+              <div className="kpi-meta">Owner approval required before action</div>
+            </article>
+          </div>
+
+          {/* Row 3: 8:4 Asymmetric Bento Split (Trend Chart + Quick Actions & Freshness) */}
+          <div className="bento-grid-12">
+            <article className="card bento-span-8 cascade-reveal reveal-6">
+              <div className="card-header">
+                <div>
+                  <h3>Daily Net Cash-Flow Trend</h3>
+                  <p className="muted">
+                    Plotted strictly from verified financial transactions between{" "}
+                    <span className="mono">{cf.window.from_date}</span> and{" "}
+                    <span className="mono">{cf.window.to_date}</span>.
+                  </p>
+                </div>
+                <span className="status-pill status-active">ACTUAL</span>
+              </div>
+
+              {cashflowTrendPoints.length === 0 ? (
+                <div className="empty-state">
+                  No financial transactions recorded for <span className="mono">{cf.window.from_date}</span> to{" "}
+                  <span className="mono">{cf.window.to_date}</span>. Record entries in the Finance tab or import a CSV
+                  to populate live trends. CUANIH never invents sample figures.
+                </div>
+              ) : (
+                <TrendChart
+                  title={`Net Cash Flow (${cf.currency_code})`}
+                  unitLabel={cf.currency_code}
+                  points={cashflowTrendPoints}
+                />
+              )}
+            </article>
+
+            <article className="card bento-span-4 cascade-reveal reveal-6">
+              <div className="card-header">
+                <h3>Quick Actions</h3>
+                <span className="status-pill status-info">WORKSPACE</span>
+              </div>
+
+              {onNavigate ? (
+                <div className="quick-actions-grid">
+                  <button
+                    type="button"
+                    className="quick-action-btn"
+                    onClick={() => onNavigate("commerce")}
+                  >
+                    <span>Record Sale or Catalog Item</span>
+                    <span className="stage-tag">Commerce</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="quick-action-btn"
+                    onClick={() => onNavigate("finance")}
+                  >
+                    <span>Log Income or Expense</span>
+                    <span className="stage-tag">Finance</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="quick-action-btn"
+                    onClick={() => onNavigate("imports")}
+                  >
+                    <span>Import Validated CSV</span>
+                    <span className="stage-tag">Imports</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="quick-action-btn"
+                    onClick={() => onNavigate("analyst")}
+                  >
+                    <span>Ask Local AI Analyst</span>
+                    <span className="stage-tag">AI Analyst</span>
+                  </button>
+                </div>
+              ) : null}
+
+              <dl className="kv-list">
+                <div>
+                  <dt>Reconciliation Status</dt>
+                  <dd>
+                    {cf.reconciliation.balanced
+                      ? "All accounts balanced with zero discrepancy"
+                      : `Discrepancy detected: ${cf.reconciliation.discrepancy}`}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Server Freshness (UTC)</dt>
+                  <dd className="mono">{tenant.server_time_utc.slice(0, 19).replace("T", " ")} UTC</dd>
+                </div>
+              </dl>
+            </article>
+          </div>
+
+          {/* Row 4: 2x2 Friendly Metric Definitions with Progressive Technical Formula Disclosure */}
+          <article className="card cascade-reveal reveal-7">
+            <div className="card-header">
+              <div>
+                <h3>How Your Numbers Are Calculated</h3>
+                <p className="muted">
+                  Plain-language business explanations by default. Expand any card to inspect the exact backend
+                  formula and precision rules.
+                </p>
+              </div>
+              <span className="status-pill status-info">TRANSPARENCY</span>
+            </div>
+
+            <div className="bento-definitions-grid">
+              {cf.metric_definitions.map((def) => {
+                const friendly = describeMetric(def);
+                return (
+                  <div key={def.key} className="def-card">
+                    <div className="card-header">
+                      <h4>{friendly.title}</h4>
+                      <span className={friendly.badgeClass}>{friendly.category}</span>
+                    </div>
+                    <p className="def-description">{friendly.summary}</p>
+                    <details className="formula-disclosure">
+                      <summary>Technical formula</summary>
+                      <div className="formula-body">
+                        <span className="formula-code">{def.formula}</span>
+                        <span>{def.rules}</span>
+                        <span className="mono">
+                          Unit: {def.unit} | Window: {cf.window.from_date} to {cf.window.to_date} ({cf.window.timezone})
+                        </span>
+                      </div>
+                    </details>
+                  </div>
+                );
+              })}
+            </div>
+          </article>
+        </>
+      ) : null}
     </section>
   );
 }
-

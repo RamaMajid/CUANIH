@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { FormEvent, KeyboardEvent, useEffect, useState } from "react";
 
 import {
@@ -12,9 +13,9 @@ import {
   TenantContextResponse,
 } from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
+import { applyTheme, readStoredTheme, ThemeMode } from "@/lib/theme";
 
 type AuthMode = "signin" | "signup";
-type ThemeMode = "light" | "dark";
 
 interface TokenProbeState {
   status: "idle" | "loading" | "ready" | "error";
@@ -90,18 +91,24 @@ export function AuthValidationPanel() {
   const [tenantResult, setTenantResult] = useState<ApiResult<TenantContextResponse> | null>(null);
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
+    const initial = readStoredTheme();
+    setTheme(initial);
+    applyTheme(initial);
+  }, []);
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === "light" ? "dark" : "light"));
+    const next: ThemeMode = theme === "light" ? "dark" : "light";
+    setTheme(next);
+    applyTheme(next);
   };
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
       event.preventDefault();
-      setMode((prev) => (prev === "signin" ? "signup" : "signin"));
+      const next: AuthMode = mode === "signin" ? "signup" : "signin";
+      setMode(next);
       setFeedback(null);
+      document.getElementById(`tab-${next}`)?.focus();
     }
   }
 
@@ -269,43 +276,52 @@ export function AuthValidationPanel() {
 
   return (
     <div className="shell">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
       <header className="topbar">
         <div className="brand-lockup">
           <Image
             src={theme === "dark" ? "/brand/cuanih-logo-dark.svg" : "/brand/cuanih-logo-light.svg"}
-            alt="CUANIH"
-            width={168}
-            height={56}
+            alt="CUANIH logo"
+            width={156}
+            height={42}
             priority
-            unoptimized
           />
+          <span className="stage-tag">Auth &amp; JWKS Diagnostics</span>
         </div>
 
         <div className="topbar-controls">
-          <span className="stage-tag">Phase 2 · Stage 4 FE-BE Auth Integration</span>
+          <Link href="/" className="btn-secondary btn-link">
+            Back to Dashboard
+          </Link>
           <button
             type="button"
             className="btn-secondary"
             onClick={toggleTheme}
             aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
           >
-            {theme === "light" ? "Dark mode" : "Light mode"}
+            {theme === "light" ? "Dark Mode" : "Light Mode"}
           </button>
         </div>
       </header>
 
-      <main className="main-grid">
-        <section className="intro-block" aria-labelledby="auth-page-title">
-          <h1 id="auth-page-title">Identity and Go Core API verification</h1>
+      <main id="main-content" className="main-grid">
+        <section className="intro-block cascade-reveal reveal-0" aria-labelledby="auth-page-title">
+          <h1 id="auth-page-title" className="page-title">
+            Identity and Go Core API Verification
+          </h1>
           <p className="lead">
-            Minimal Better Auth harness for validating email sign up, sign in, EdDSA JWT minting, CORS, and tenant-scoped authorization against the Go Core API.
+            Diagnostic workspace for verifying Better Auth sessions, EdDSA JWT minting, JWKS keys, CORS, and
+            PostgreSQL tenant authorization.
           </p>
         </section>
 
         <div className="workspace-columns">
-          <section className="card" aria-labelledby="auth-form-heading">
+          <section className="card card-dense cascade-reveal reveal-1" aria-labelledby="auth-form-heading">
             <div className="card-header">
-              <h2 id="auth-form-heading">Account access</h2>
+              <h2 id="auth-form-heading">Account Access</h2>
               <div
                 className="tablist"
                 role="tablist"
@@ -316,6 +332,7 @@ export function AuthValidationPanel() {
                   id="tab-signin"
                   type="button"
                   role="tab"
+                  tabIndex={mode === "signin" ? 0 : -1}
                   aria-selected={mode === "signin"}
                   aria-controls="auth-form-panel"
                   className={mode === "signin" ? "tab active" : "tab"}
@@ -324,12 +341,13 @@ export function AuthValidationPanel() {
                     setFeedback(null);
                   }}
                 >
-                  Sign in
+                  Sign In
                 </button>
                 <button
                   id="tab-signup"
                   type="button"
                   role="tab"
+                  tabIndex={mode === "signup" ? 0 : -1}
                   aria-selected={mode === "signup"}
                   aria-controls="auth-form-panel"
                   className={mode === "signup" ? "tab active" : "tab"}
@@ -338,7 +356,7 @@ export function AuthValidationPanel() {
                     setFeedback(null);
                   }}
                 >
-                  Create account
+                  Create Account
                 </button>
               </div>
             </div>
@@ -353,7 +371,7 @@ export function AuthValidationPanel() {
             >
               {mode === "signup" && (
                 <div className="field">
-                  <label htmlFor="auth-name">Full name</label>
+                  <label htmlFor="auth-name">Full Name</label>
                   <input
                     id="auth-name"
                     name="name"
@@ -368,7 +386,7 @@ export function AuthValidationPanel() {
               )}
 
               <div className="field">
-                <label htmlFor="auth-email">Work email</label>
+                <label htmlFor="auth-email">Work Email</label>
                 <input
                   id="auth-email"
                   name="email"
@@ -398,7 +416,7 @@ export function AuthValidationPanel() {
 
               {feedback && (
                 <p
-                  role="status"
+                  role={feedback.kind === "error" ? "alert" : "status"}
                   className={feedback.kind === "error" ? "alert alert-danger" : "alert alert-success"}
                 >
                   {feedback.text}
@@ -409,18 +427,18 @@ export function AuthValidationPanel() {
                 {submitting
                   ? "Submitting..."
                   : mode === "signup"
-                    ? "Create local account"
-                    : "Sign in to session"}
+                    ? "Create Local Account"
+                    : "Sign In to Session"}
               </button>
             </form>
           </section>
 
           <div className="status-column">
-            <section className="card" aria-labelledby="session-status-heading">
+            <section className="card cascade-reveal reveal-2" aria-labelledby="session-status-heading">
               <div className="card-header">
-                <h2 id="session-status-heading">Session status</h2>
+                <h2 id="session-status-heading">Session Status</h2>
                 <span className={session ? "status-pill status-active" : "status-pill status-idle"}>
-                  {sessionLoading ? "Checking" : session ? "Authenticated" : "Signed out"}
+                  {sessionLoading ? "Checking" : session ? "Authenticated" : "Signed Out"}
                 </span>
               </div>
 
@@ -446,10 +464,8 @@ export function AuthValidationPanel() {
                       <dd>{session.user.name || "Not set"}</dd>
                     </div>
                     <div>
-                      <dt>Session expires</dt>
-                      <dd className="mono">
-                        {new Date(session.session.expiresAt).toISOString()}
-                      </dd>
+                      <dt>Session Expires</dt>
+                      <dd className="mono">{new Date(session.session.expiresAt).toISOString()}</dd>
                     </div>
                   </dl>
                   <button
@@ -458,20 +474,21 @@ export function AuthValidationPanel() {
                     onClick={handleSignOut}
                     disabled={submitting}
                   >
-                    Sign out
+                    Sign Out
                   </button>
                 </div>
               ) : (
                 <p className="muted">
-                  No active session. Sign in or create a local test account to verify Better Auth cookies and JWT minting.
+                  No active session. Sign in or create a local test account to verify Better Auth cookies and JWT
+                  minting.
                 </p>
               )}
             </section>
 
-            <section className="card" aria-labelledby="stage4-heading">
+            <section className="card cascade-reveal reveal-3" aria-labelledby="stage4-heading">
               <div className="card-header">
-                <h2 id="stage4-heading">Go Core API handoff</h2>
-                <span className="status-pill status-info">Stage 4 live</span>
+                <h2 id="stage4-heading">Go Core API Handoff</h2>
+                <span className="status-pill status-info">JWKS LIVE</span>
               </div>
 
               <p className="muted">
@@ -510,7 +527,7 @@ export function AuthValidationPanel() {
                   <p className="alert alert-success">{tokenProbe.message}</p>
                   <dl className="kv-list">
                     <div>
-                      <dt>JWKS keys</dt>
+                      <dt>JWKS Keys</dt>
                       <dd className="mono">{tokenProbe.details.jwksKeyCount}</dd>
                     </div>
                     <div>
@@ -570,7 +587,7 @@ export function AuthValidationPanel() {
 
               <form className="auth-form" onSubmit={handleCallTenantContext} noValidate>
                 <div className="field">
-                  <label htmlFor="tenant-id-input">Tenant ID for context check (UUID)</label>
+                  <label htmlFor="tenant-id-input">Tenant ID for Context Check (UUID)</label>
                   <input
                     id="tenant-id-input"
                     name="tenantId"
@@ -605,7 +622,7 @@ export function AuthValidationPanel() {
                           </dd>
                         </div>
                         <div>
-                          <dt>PostgreSQL role</dt>
+                          <dt>PostgreSQL Role</dt>
                           <dd className="mono">{tenantResult.data.role}</dd>
                         </div>
                         <div>
@@ -613,7 +630,7 @@ export function AuthValidationPanel() {
                           <dd className="mono">{tenantResult.data.permissions.join(", ")}</dd>
                         </div>
                         <div>
-                          <dt>Server time (UTC)</dt>
+                          <dt>Server Time (UTC)</dt>
                           <dd className="mono">{tenantResult.data.server_time_utc}</dd>
                         </div>
                       </dl>
@@ -632,7 +649,7 @@ export function AuthValidationPanel() {
       </main>
 
       <footer className="footer">
-        <span>CUANIH · Commerce, Unified Analytics &amp; Intelligence Hub</span>
+        <span>CUANIH | Commerce, Unified Analytics &amp; Intelligence Hub</span>
         <span>Local-first authentication validation workspace</span>
       </footer>
     </div>

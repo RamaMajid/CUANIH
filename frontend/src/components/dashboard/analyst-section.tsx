@@ -16,6 +16,24 @@ interface AnalystSectionProps {
   endDate: string;
 }
 
+const QUICK_PROMPTS: Array<{ label: string; toolName: string; prompt: string }> = [
+  {
+    label: "Cash-flow period summary",
+    toolName: "get_cashflow_summary",
+    prompt: "Summarize total income, expenses, and net cash flow for the active date window.",
+  },
+  {
+    label: "Top products & catalog overview",
+    toolName: "get_products_overview",
+    prompt: "List our active catalog items and highlight our core product pricing.",
+  },
+  {
+    label: "Pending decision scenarios",
+    toolName: "get_scenarios_overview",
+    prompt: "Summarize which scenarios are pending owner approval and their feasibility status.",
+  },
+];
+
 export function AnalystSection({ tenant, startDate, endDate }: AnalystSectionProps) {
   const [tools, setTools] = useState<AnalystToolSpec[]>([]);
   const [loadingTools, setLoadingTools] = useState(true);
@@ -43,6 +61,15 @@ export function AnalystSection({ tenant, startDate, endDate }: AnalystSectionPro
     setConversationId(undefined);
     void loadTools();
   }, [loadTools]);
+
+  function applyQuickPrompt(toolName: string, prompt: string) {
+    const matched = tools.find((t) => t.name === toolName);
+    if (matched) {
+      setSelectedTool(matched.name);
+    }
+    setQuestion(prompt);
+    document.getElementById("ai-question")?.focus();
+  }
 
   async function handleAsk(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -81,14 +108,61 @@ export function AnalystSection({ tenant, startDate, endDate }: AnalystSectionPro
 
   return (
     <section aria-labelledby="analyst-heading" className="main-grid">
-      <div className="split-layout">
-        <article className="card">
+      <div className="analyst-bento">
+        <aside className="status-column cascade-reveal reveal-0" aria-label="Analyst controls and tools">
+          <article className="card">
+            <div className="card-header">
+              <h3>Quick Prompts</h3>
+              <span className="status-pill status-info">GUIDED</span>
+            </div>
+            <div className="quick-actions-grid">
+              {QUICK_PROMPTS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  className="quick-prompt-btn"
+                  onClick={() => applyQuickPrompt(item.toolName, item.prompt)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </article>
+
+          <article className="card">
+            <div className="card-header">
+              <h3>Allowlisted Tools</h3>
+              <span className="status-pill status-active">READ-ONLY</span>
+            </div>
+            <p className="muted">
+              Every answer runs through verified, tenant-scoped backend tools. Arbitrary SQL is never allowed.
+            </p>
+            {loadingTools ? (
+              <div className="empty-state" role="status">
+                Loading tool registry...
+              </div>
+            ) : (
+              <dl className="kv-list">
+                {tools.map((t) => (
+                  <div key={t.name}>
+                    <dt className="mono">{t.name}</dt>
+                    <dd>
+                      {t.description} <span className="kpi-meta mono">({t.required_permission})</span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </article>
+        </aside>
+
+        <article className="card card-dense cascade-reveal reveal-1">
           <div className="card-header">
             <div>
               <h2 id="analyst-heading">Local AI Business Analyst</h2>
               <p className="muted">
-                Read-only allowlisted tools scoped to <span className="mono">{tenant.tenant_name}</span>. Works even
-                when Ollama is offline via deterministic fallback.
+                Scoped to <span className="mono">{tenant.tenant_name}</span>. Runs locally with Ollama or falls back
+                cleanly to deterministic backend summaries.
               </p>
             </div>
             <span className="status-pill status-info">TENANT-SCOPED</span>
@@ -162,8 +236,8 @@ export function AnalystSection({ tenant, startDate, endDate }: AnalystSectionPro
 
           {turns.length === 0 ? (
             <div className="empty-state">
-              Ask a question above to run an allowlisted backend tool and view cited numbers, date ranges, and data
-              freshness.
+              Choose a quick prompt on the left or type a question above. Responses always cite the tool, date range,
+              and freshness timestamp used.
             </div>
           ) : (
             <div className="chat-feed" aria-live="polite">
@@ -198,65 +272,52 @@ export function AnalystSection({ tenant, startDate, endDate }: AnalystSectionPro
 
                     <p className="chat-text">{turn.assistant_message.content}</p>
 
-                    {turn.citations.length > 0 ? (
-                      <div className="kv-list">
-                        {turn.citations.map((c, idx) => (
-                          <div key={`${c.tool_name}-${idx}`}>
-                            <dt className="mono">Citation: {c.tool_name} ({c.source})</dt>
-                            <dd className="mono">
-                              Range: {c.date_range} | Freshness: {c.data_freshness_utc}
-                            </dd>
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
+                    <details className="formula-disclosure">
+                      <summary>Sources, tools &amp; freshness</summary>
+                      <div className="formula-body">
+                        {turn.citations.length > 0 ? (
+                          <dl className="kv-list">
+                            {turn.citations.map((c, idx) => (
+                              <div key={`${c.tool_name}-${idx}`}>
+                                <dt className="mono">
+                                  {c.tool_name} ({c.source})
+                                </dt>
+                                <dd className="mono">
+                                  Range: {c.date_range} | Freshness: {c.data_freshness_utc}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        ) : (
+                          <span>No external citations returned for this turn.</span>
+                        )}
 
-                    {turn.tool_executions.length > 0 ? (
-                      <div className="action-row">
-                        {turn.tool_executions.map((ex) => (
-                          <span
-                            key={ex.id}
-                            className={
-                              ex.status === "succeeded" ? "status-pill status-active" : "status-pill status-danger"
-                            }
-                          >
-                            {ex.tool_name}: {ex.status.toUpperCase()}
-                            {ex.error_reason ? ` (${ex.error_reason})` : ""}
-                          </span>
-                        ))}
+                        {turn.tool_executions.length > 0 ? (
+                          <div className="action-row">
+                            {turn.tool_executions.map((ex) => (
+                              <span
+                                key={ex.id}
+                                className={
+                                  ex.status === "succeeded"
+                                    ? "status-pill status-active"
+                                    : "status-pill status-danger"
+                                }
+                              >
+                                {ex.tool_name}: {ex.status.toUpperCase()}
+                                {ex.error_reason ? ` (${ex.error_reason})` : ""}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
-                    ) : null}
+                    </details>
                   </div>
                 </div>
               ))}
             </div>
           )}
         </article>
-
-        <article className="card">
-          <div className="card-header">
-            <h3>Allowlisted Tools</h3>
-            <span className="status-pill status-active">NO ARBITRARY SQL</span>
-          </div>
-          {loadingTools ? (
-            <div className="empty-state" role="status">
-              Loading tool registry...
-            </div>
-          ) : (
-            <dl className="kv-list">
-              {tools.map((t) => (
-                <div key={t.name}>
-                  <dt className="mono">
-                    {t.name} ({t.required_permission})
-                  </dt>
-                  <dd>{t.description}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </article>
       </div>
     </section>
   );
 }
-

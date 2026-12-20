@@ -23,6 +23,14 @@ interface FinanceSectionProps {
   endDate: string;
 }
 
+function formatMoney(amount: string, currency: string): string {
+  const numeric = Number(amount);
+  if (!Number.isFinite(numeric)) {
+    return `${currency} ${amount}`;
+  }
+  return `${currency} ${numeric.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionProps) {
   const canWrite = tenant.permissions.includes("finance:write");
 
@@ -35,16 +43,13 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
   const [summary, setSummary] = useState<CashFlowSummaryResponse | null>(null);
 
-  // Account creation
   const [accName, setAccName] = useState("");
   const [accType, setAccType] = useState("cash");
   const [accOpening, setAccOpening] = useState("0.00");
 
-  // Category creation
   const [catName, setCatName] = useState("");
   const [catType, setCatType] = useState<"income" | "expense">("income");
 
-  // Transaction creation
   const [txAccountId, setTxAccountId] = useState("");
   const [txCategoryId, setTxCategoryId] = useState("");
   const [txDirection, setTxDirection] = useState<"income" | "expense">("income");
@@ -61,7 +66,15 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
       fetchCashFlowSummary(tenant.tenant_id, startDate, endDate),
     ]);
     if (!aRes.ok || !cRes.ok || !tRes.ok || !sRes.ok) {
-      const firstErr = !aRes.ok ? aRes.error : !cRes.ok ? cRes.error : !tRes.ok ? tRes.error : !sRes.ok ? sRes.error : null;
+      const firstErr = !aRes.ok
+        ? aRes.error
+        : !cRes.ok
+          ? cRes.error
+          : !tRes.ok
+            ? tRes.error
+            : !sRes.ok
+              ? sRes.error
+              : null;
       setError(firstErr ? `${firstErr.code}: ${firstErr.message}` : "Failed to load finance data.");
       setLoading(false);
       return;
@@ -148,7 +161,10 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
     }
     setTxAmount("");
     setTxDesc("");
-    setFeedback({ kind: "success", text: `Recorded ${res.data.direction} transaction (${res.data.amount} ${res.data.currency_code}).` });
+    setFeedback({
+      kind: "success",
+      text: `Recorded ${res.data.direction} transaction (${res.data.amount} ${res.data.currency_code}).`,
+    });
     await loadFinance();
   }
 
@@ -168,11 +184,54 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
         </p>
       ) : null}
 
-      <article className="card">
+      {summary ? (
+        <div className="bento-grid-12">
+          <div className="kpi-card kpi-highlight bento-span-4 cascade-reveal reveal-0">
+            <div className="kpi-label">
+              <span>Net Cash Flow</span>
+              <span
+                className={
+                  summary.reconciliation.balanced ? "status-pill status-active" : "status-pill status-danger"
+                }
+              >
+                {summary.reconciliation.balanced ? "RECONCILED" : "CHECK LEDGER"}
+              </span>
+            </div>
+            <div className="kpi-value">{formatMoney(summary.net_cash_flow, summary.currency_code)}</div>
+            <div className="kpi-meta">
+              Period: <span className="mono">{startDate}</span> to <span className="mono">{endDate}</span>
+            </div>
+          </div>
+
+          <div className="kpi-card bento-span-4 cascade-reveal reveal-1">
+            <div className="kpi-label">
+              <span>Total Income</span>
+              <span className="status-pill status-active">ACTUAL</span>
+            </div>
+            <div className="kpi-value">{formatMoney(summary.total_income, summary.currency_code)}</div>
+            <div className="kpi-meta">Verified inflows in {summary.currency_code}</div>
+          </div>
+
+          <div className="kpi-card bento-span-4 cascade-reveal reveal-2">
+            <div className="kpi-label">
+              <span>Total Expense</span>
+              <span className="status-pill status-active">ACTUAL</span>
+            </div>
+            <div className="kpi-value">{formatMoney(summary.total_expense, summary.currency_code)}</div>
+            <div className="kpi-meta">
+              Transactions: <span className="mono">{summary.transaction_count}</span>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <article className="card card-dense cascade-reveal reveal-3">
         <div className="card-header">
           <div>
-            <h2 id="finance-heading">Account Reconciliation ({startDate} to {endDate})</h2>
-            <p className="muted">All figures use fixed-precision decimal arithmetic (NUMERIC 18,4) in {tenant.currency}.</p>
+            <h2 id="finance-heading">
+              Account Reconciliation ({startDate} to {endDate})
+            </h2>
+            <p className="muted">Fixed-precision decimal balances reconciled in {tenant.currency}.</p>
           </div>
           {summary ? (
             <span
@@ -226,7 +285,7 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
       </article>
 
       <div className="split-layout">
-        <article className="card">
+        <article className="card card-dense cascade-reveal reveal-4">
           <div className="card-header">
             <h3>Financial Transactions</h3>
             <span className="status-pill status-active">ACTUAL: {transactions.length} entries</span>
@@ -268,7 +327,7 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
         </article>
 
         <div className="status-column">
-          <article className="card">
+          <article className="card card-dense cascade-reveal reveal-5">
             <div className="card-header">
               <h3>Record Income / Expense</h3>
               <span className={canWrite ? "status-pill status-active" : "status-pill status-idle"}>
@@ -356,7 +415,7 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
           </article>
 
           {canWrite ? (
-            <article className="card">
+            <article className="card card-dense cascade-reveal reveal-6">
               <h3>Setup Accounts &amp; Categories</h3>
               <form className="form-stack" onSubmit={handleAddAccount} noValidate>
                 <div className="form-row">
@@ -430,4 +489,3 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
     </section>
   );
 }
-
