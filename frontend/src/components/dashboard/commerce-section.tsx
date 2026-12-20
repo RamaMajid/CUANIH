@@ -157,7 +157,13 @@ export function CommerceSection({ tenant }: CommerceSectionProps) {
   }, [tenant.tenant_id, saleProductId, purchProductId, mvProductId]);
 
   useEffect(() => {
-    void loadData();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadData();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadData]);
 
   function handleSubTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {

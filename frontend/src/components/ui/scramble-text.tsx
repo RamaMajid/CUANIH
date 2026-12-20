@@ -19,8 +19,8 @@ export function ScrambleText({ text, durationMs = 420, className }: ScrambleText
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     if (prefersReduced || durationMs <= 0 || text.length === 0) {
-      setDisplayed(text);
-      return;
+      const id = window.requestAnimationFrame(() => setDisplayed(text));
+      return () => window.cancelAnimationFrame(id);
     }
 
     let rafId = 0;

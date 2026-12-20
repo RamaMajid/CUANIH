@@ -57,9 +57,16 @@ export function AnalystSection({ tenant, startDate, endDate }: AnalystSectionPro
   }, [tenant.tenant_id]);
 
   useEffect(() => {
-    setTurns([]);
-    setConversationId(undefined);
-    void loadTools();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      setTurns([]);
+      setConversationId(undefined);
+      void loadTools();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadTools]);
 
   function applyQuickPrompt(toolName: string, prompt: string) {

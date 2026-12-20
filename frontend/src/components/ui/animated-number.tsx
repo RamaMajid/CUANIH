@@ -45,16 +45,16 @@ export function AnimatedNumber({
     if (prefersReduced || durationMs <= 0) {
       previousRef.current = numericTarget;
       hasMountedRef.current = true;
-      setDisplayValue(numericTarget);
-      return;
+      const id = window.requestAnimationFrame(() => setDisplayValue(numericTarget));
+      return () => window.cancelAnimationFrame(id);
     }
 
     const from = hasMountedRef.current ? previousRef.current : 0;
     hasMountedRef.current = true;
 
     if (from === numericTarget) {
-      setDisplayValue(numericTarget);
-      return;
+      const id = window.requestAnimationFrame(() => setDisplayValue(numericTarget));
+      return () => window.cancelAnimationFrame(id);
     }
 
     let rafId = 0;

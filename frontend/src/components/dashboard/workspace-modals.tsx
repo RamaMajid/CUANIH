@@ -143,7 +143,13 @@ export function TeamAccessPanel({ tenant, onClose }: TeamAccessPanelProps) {
   }, [tenant.tenant_id]);
 
   useEffect(() => {
-    void loadMembers();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadMembers();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadMembers]);
 
   async function handleAddMember(e: FormEvent<HTMLFormElement>) {

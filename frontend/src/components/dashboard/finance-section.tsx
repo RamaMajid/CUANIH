@@ -96,7 +96,13 @@ export function FinanceSection({ tenant, startDate, endDate }: FinanceSectionPro
   }, [tenant.tenant_id, startDate, endDate, txAccountId, txCategoryId]);
 
   useEffect(() => {
-    void loadFinance();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadFinance();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadFinance]);
 
   async function handleAddAccount(e: FormEvent<HTMLFormElement>) {

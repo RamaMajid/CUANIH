@@ -602,6 +602,7 @@ class PostgresModelOpsStore:
             conn.commit()
             if row and row[0]:
                 rec = rec.model_copy(update={"predicted_at_utc": row[0].astimezone(UTC).isoformat()})
+        return rec
 
     def list_versions(self, tenant_id: str) -> list[ModelVersionRecord]:
         with self._connect() as conn, conn.cursor() as cur:
@@ -639,7 +640,6 @@ class PostgresModelOpsStore:
                     )
                 )
             return out
-        return rec
 
     def get_prediction(self, tenant_id: str, prediction_id: str) -> PredictionRecord | None:
         with self._connect() as conn, conn.cursor() as cur:

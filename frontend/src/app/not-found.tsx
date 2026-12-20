@@ -15,8 +15,9 @@ export default function NotFoundPage() {
 
   useEffect(() => {
     const initial = readStoredTheme();
-    setTheme(initial);
     applyTheme(initial);
+    const id = window.requestAnimationFrame(() => setTheme(initial));
+    return () => window.cancelAnimationFrame(id);
   }, []);
 
   function toggleTheme() {

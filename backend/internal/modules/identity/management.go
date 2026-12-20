@@ -491,4 +491,3 @@ func (h *ManagementHandler) recordAudit(ctx context.Context, tenantID uuid.UUID,
 		)
 	}
 }
-

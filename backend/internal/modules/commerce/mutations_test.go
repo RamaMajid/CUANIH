@@ -79,4 +79,3 @@ func TestMutationHandler_UpdateProductValidationAndArchive(t *testing.T) {
 		t.Fatalf("expected 200 archived, got %d (%s)", recOk.Code, recOk.Body.String())
 	}
 }
-
