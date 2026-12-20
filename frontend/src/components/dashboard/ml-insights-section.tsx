@@ -246,21 +246,22 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
   return (
     <section aria-labelledby="ml-heading" className="main-grid">
       <div className="provenance-strip cascade-reveal reveal-0" role="note">
-        <strong>Model Transparency Rules:</strong>
-        <span className="status-pill status-info">BASELINE COMPARED</span>
-        <span className="status-pill status-warning">INSUFFICIENT DATA REPORTED HONESTLY</span>
-        <span className="status-pill status-idle">AUTO-PROMOTION BLOCKED</span>
+        <strong>How Forecasts Stay Honest:</strong>
+        <span className="status-pill status-info">CHECKED AGAINST SIMPLE BASELINE</span>
+        <span className="status-pill status-warning">TELLS YOU WHEN HISTORY IS TOO SHORT</span>
+        <span className="status-pill status-idle">HUMAN REVIEW REQUIRED</span>
       </div>
 
       <article className="card card-dense cascade-reveal reveal-1">
         <div className="card-header">
           <div>
-            <h2 id="ml-heading">ML Insights, Anomaly Review &amp; Drift Monitor</h2>
+            <h2 id="ml-heading">Forecasts, Unusual Activity &amp; Data Health</h2>
             <p className="muted">
-              Evaluated through the Go Core API bridge to the local Python ML Engine using verified tenant records (
-              <span className="mono">{dailyDemandHistory.length}</span> demand days,{" "}
-              <span className="mono">{dailyCashflowHistory.length}</span> cash-flow days,{" "}
-              <span className="mono">{transactions.length}</span> transactions).
+              Estimate upcoming product demand and 14-day cash flow, spot unusual transactions to double-check, and
+              see if recent sales patterns have shifted. Based on{" "}
+              <span className="mono">{dailyDemandHistory.length}</span> sales days,{" "}
+              <span className="mono">{dailyCashflowHistory.length}</span> cash-flow days, and{" "}
+              <span className="mono">{transactions.length}</span> recorded transactions.
             </p>
           </div>
           <button
@@ -269,7 +270,7 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
             disabled={running || loadingSource}
             onClick={() => void handleRunIntelligenceSuite()}
           >
-            {running ? "Running ML Evaluations..." : "Run ML Evaluations"}
+            {running ? "Running Forecasts..." : "Run Forecasts & Checks"}
           </button>
         </div>
 
@@ -322,7 +323,13 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
 
       <article className="card cascade-reveal reveal-2">
         <div className="card-header">
-          <h3>Demand Forecast &amp; Stockout Risk</h3>
+          <div>
+            <h3>7-Day Demand Forecast &amp; Stockout Risk</h3>
+            <p className="muted">
+              Estimates how many units you may sell over the next 7 days and alerts you if current stock could run
+              low before restocking.
+            </p>
+          </div>
           <div className="action-row">
             {demandRes ? (
               <span
@@ -334,10 +341,10 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
                       : "status-pill status-danger"
                 }
               >
-                FORECAST: {demandRes.status.toUpperCase()}
+                FORECAST: {demandRes.status === "insufficient_data" ? "NEED MORE HISTORY" : demandRes.status.toUpperCase()}
               </span>
             ) : (
-              <span className="status-pill status-idle">NOT EVALUATED YET</span>
+              <span className="status-pill status-idle">NOT RUN YET</span>
             )}
             {stockRes ? (
               <span
@@ -360,56 +367,68 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
         <TrendChart title="Daily Unit Demand (Actual vs. 7-Day Forecast)" unitLabel="units" points={demandChartPoints} />
 
         {demandRes ? (
-          <div className="kpi-grid">
-            <div className="kpi-card">
-              <div className="kpi-label">
-                <span>Selected Model</span>
-                <span className="status-pill status-info">FORECAST</span>
+          <>
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <div className="kpi-label">
+                  <span>Forecast Coverage</span>
+                  <span className="status-pill status-info">FORECAST</span>
+                </div>
+                <div className="kpi-value mono">{demandRes.horizon_days} Days Ahead</div>
+                <div className="kpi-meta">Built from {demandRes.observed_days} days of actual sales history</div>
               </div>
-              <div className="kpi-value mono">{demandRes.model_version ?? "none"}</div>
-              <div className="kpi-meta">
-                Horizon: {demandRes.horizon_days}d | Observed: {demandRes.observed_days}d
-              </div>
+              {stockRes ? (
+                <div className="kpi-card">
+                  <div className="kpi-label">
+                    <span>Suggested Restock</span>
+                    <span className="status-pill status-warning">OWNER APPROVAL</span>
+                  </div>
+                  <div className="kpi-value mono">
+                    {stockRes.suggested_reorder_quantity !== null ? `${stockRes.suggested_reorder_quantity} units` : "N/A"}
+                  </div>
+                  <div className="kpi-meta">
+                    {stockRes.limitations[0] ?? "Suggested restock is a guide and always requires owner approval."}
+                  </div>
+                </div>
+              ) : null}
             </div>
-            {demandRes.evaluation ? (
-              <div className="kpi-card">
-                <div className="kpi-label">
-                  <span>Baseline vs. Candidate MAE</span>
-                  <span className="status-pill status-active">HOLDOUT</span>
-                </div>
-                <div className="kpi-value mono">
-                  {demandRes.evaluation.baseline.mae.toFixed(2)} vs. {demandRes.evaluation.candidate.mae.toFixed(2)}
-                </div>
-                <div className="kpi-meta">{demandRes.evaluation.selection_reason}</div>
+
+            <details className="formula-disclosure">
+              <summary>Technical model &amp; accuracy details</summary>
+              <div className="formula-body">
+                <span className="formula-code">Selected model: {demandRes.model_version ?? "none"}</span>
+                {demandRes.evaluation ? (
+                  <>
+                    <span className="formula-code">
+                      Baseline MAE: {demandRes.evaluation.baseline.mae.toFixed(2)} vs. Candidate MAE:{" "}
+                      {demandRes.evaluation.candidate.mae.toFixed(2)}
+                    </span>
+                    <span>{demandRes.evaluation.selection_reason}</span>
+                  </>
+                ) : (
+                  <span>More historical sales days are needed before holdout accuracy can be measured.</span>
+                )}
               </div>
-            ) : null}
-            {stockRes ? (
-              <div className="kpi-card">
-                <div className="kpi-label">
-                  <span>Reorder Guidance</span>
-                  <span className="status-pill status-warning">APPROVAL REQUIRED</span>
-                </div>
-                <div className="kpi-value mono">
-                  {stockRes.suggested_reorder_quantity !== null ? `${stockRes.suggested_reorder_quantity} units` : "N/A"}
-                </div>
-                <div className="kpi-meta">
-                  {stockRes.limitations[0] ?? "Suggested reorder requires explicit owner approval."}
-                </div>
-              </div>
-            ) : null}
-          </div>
+            </details>
+          </>
         ) : null}
 
         {demandRes && demandRes.limitations.length > 0 ? (
           <p className="alert alert-warning" role="note">
-            Limitations: {demandRes.limitations.join(" | ")}
+            Note: {demandRes.limitations.join(" | ")}
           </p>
         ) : null}
       </article>
 
       <article className="card cascade-reveal reveal-3">
         <div className="card-header">
-          <h3>Cash-Flow Forecast (14-Day Horizon)</h3>
+          <div>
+            <h3>14-Day Cash-Flow Forecast</h3>
+            <p className="muted">
+              Projects your daily net cash flow over the next two weeks from your past ledger entries so you can plan
+              ahead for supplier bills and operating costs.
+            </p>
+          </div>
           {cashflowRes ? (
             <span
               className={
@@ -420,10 +439,10 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
                     : "status-pill status-danger"
               }
             >
-              FORECAST: {cashflowRes.status.toUpperCase()}
+              FORECAST: {cashflowRes.status === "insufficient_data" ? "NEED MORE HISTORY" : cashflowRes.status.toUpperCase()}
             </span>
           ) : (
-            <span className="status-pill status-idle">NOT EVALUATED YET</span>
+            <span className="status-pill status-idle">NOT RUN YET</span>
           )}
         </div>
 
@@ -435,36 +454,30 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
 
         {cashflowRes ? (
           <>
-            {cashflowRes.evaluation ? (
-              <div className="kpi-grid">
-                <div className="kpi-card">
-                  <div className="kpi-label">
-                    <span>Model Version</span>
-                    <span className="status-pill status-info">FORECAST</span>
-                  </div>
-                  <div className="kpi-value mono">{cashflowRes.model_version ?? "none"}</div>
-                  <div className="kpi-meta">
-                    Observed days: {cashflowRes.observed_days} | Coverage:{" "}
-                    {(cashflowRes.coverage_ratio * 100).toFixed(0)}%
-                  </div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">
-                    <span>Baseline vs. Candidate Net MAE</span>
-                    <span className="status-pill status-active">CHRONOLOGICAL</span>
-                  </div>
-                  <div className="kpi-value mono">
-                    {cashflowRes.evaluation.baseline.net_mae.toFixed(2)} vs.{" "}
-                    {cashflowRes.evaluation.candidate.net_mae.toFixed(2)}
-                  </div>
-                  <div className="kpi-meta">{cashflowRes.evaluation.selection_reason}</div>
-                </div>
+            <details className="formula-disclosure">
+              <summary>Technical model &amp; accuracy details</summary>
+              <div className="formula-body">
+                <span className="formula-code">
+                  Model: {cashflowRes.model_version ?? "none"} | Observed days: {cashflowRes.observed_days} | Coverage:{" "}
+                  {(cashflowRes.coverage_ratio * 100).toFixed(0)}%
+                </span>
+                {cashflowRes.evaluation ? (
+                  <>
+                    <span className="formula-code">
+                      Baseline Net MAE: {cashflowRes.evaluation.baseline.net_mae.toFixed(2)} vs. Candidate Net MAE:{" "}
+                      {cashflowRes.evaluation.candidate.net_mae.toFixed(2)}
+                    </span>
+                    <span>{cashflowRes.evaluation.selection_reason}</span>
+                  </>
+                ) : (
+                  <span>More daily cash-flow history is required to score chronological forecast accuracy.</span>
+                )}
               </div>
-            ) : null}
+            </details>
 
             {cashflowRes.limitations.length > 0 ? (
               <p className="alert alert-warning" role="note">
-                Limitations: {cashflowRes.limitations.join(" | ")}
+                Note: {cashflowRes.limitations.join(" | ")}
               </p>
             ) : null}
           </>
@@ -474,24 +487,29 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
       <div className="workspace-columns">
         <article className="card card-dense cascade-reveal reveal-4">
           <div className="card-header">
-            <h3>Financial Anomaly Candidates</h3>
+            <div>
+              <h3>Unusual Transactions to Review</h3>
+              <p className="muted">
+                Flags transactions that stand out from your normal spending or income patterns so you can double-check
+                them yourself.
+              </p>
+            </div>
             <span className="status-pill status-warning">For Review</span>
           </div>
           <p className="alert alert-info" role="note">
             {anomalyRes?.disclaimer ??
-              "Statistical anomaly candidates are flagged strictly for human review and are never definitive fraud or accounting error determinations."}
+              "Flagged transactions are strictly for human review and are never treated as automatic fraud or accounting errors."}
           </p>
 
           {!anomalyRes ? (
             <div className="empty-state">
-              Run ML Evaluations above to screen tenant transactions for reviewable outliers.
+              Click Run Forecasts &amp; Checks above to scan your transactions for unusual amounts.
             </div>
           ) : anomalyRes.status === "insufficient_data" ? (
-            <div className="empty-state">INSUFFICIENT DATA: {anomalyRes.limitations.join(" ")}</div>
+            <div className="empty-state">Not enough history yet: {anomalyRes.limitations.join(" ")}</div>
           ) : anomalyRes.candidates.length === 0 ? (
             <div className="empty-state">
-              No statistical anomaly candidates detected across {anomalyRes.evaluated_transactions} evaluated
-              transactions ({anomalyRes.model_version}).
+              No unusual transactions found across {anomalyRes.evaluated_transactions} checked entries.
             </div>
           ) : (
             <div className="table-wrap">
@@ -501,7 +519,7 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
                     <th>Date</th>
                     <th>Reason</th>
                     <th className="num">Amount ({tenant.currency})</th>
-                    <th className="num">Peer Median</th>
+                    <th className="num">Typical Amount</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -523,14 +541,20 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
 
         <article className="card cascade-reveal reveal-5">
           <div className="card-header">
-            <h3>ModelOps Governance &amp; Drift</h3>
-            <span className="status-pill status-idle">AUTO-PROMOTION BLOCKED</span>
+            <div>
+              <h3>Business Pattern Shift &amp; Model Health</h3>
+              <p className="muted">
+                Checks whether your recent transaction sizes have shifted sharply compared to earlier periods so you
+                know when forecasts may need refreshing.
+              </p>
+            </div>
+            <span className="status-pill status-idle">SAFEGUARDED</span>
           </div>
 
           {!driftRes ? (
             <div className="empty-state">
-              Run ML Evaluations above to compute Population Stability Index (PSI), mean z-shift, and missing-rate
-              delta on recent tenant transaction distributions.
+              Click Run Forecasts &amp; Checks above to see if recent business patterns have shifted from earlier
+              weeks.
             </div>
           ) : (
             <div className="status-column">
@@ -544,34 +568,27 @@ export function MLInsightsSection({ tenant }: MLInsightsSectionProps) {
                         : "status-pill status-warning"
                   }
                 >
-                  DRIFT: {driftRes.severity.toUpperCase()}
+                  PATTERN SHIFT: {driftRes.severity.toUpperCase()}
                 </span>
-                <span className="status-pill status-info">POSTGRES REGISTRY PERSISTED</span>
+                <span className="status-pill status-info">MANUAL PROMOTION ONLY</span>
               </div>
 
-              <dl className="kv-list">
-                <div>
-                  <dt>Feature / Target Checked</dt>
-                  <dd className="mono">{driftRes.feature_or_target_name}</dd>
-                </div>
-                <div>
-                  <dt>PSI / Mean Z-Shift</dt>
-                  <dd className="mono">
-                    PSI={driftRes.psi !== null ? driftRes.psi.toFixed(4) : "insufficient_data"} | z=
+              <p className="def-description">{driftRes.recommended_action}</p>
+
+              <details className="formula-disclosure">
+                <summary>Technical drift metrics (PSI &amp; z-shift)</summary>
+                <div className="formula-body">
+                  <span className="formula-code">Feature checked: {driftRes.feature_or_target_name}</span>
+                  <span className="formula-code">
+                    PSI={driftRes.psi !== null ? driftRes.psi.toFixed(4) : "insufficient_data"} | z-shift=
                     {driftRes.mean_z_shift !== null ? driftRes.mean_z_shift.toFixed(4) : "insufficient_data"}
-                  </dd>
+                  </span>
+                  <span className="formula-code">
+                    Earlier window: {driftRes.reference_valid_count} entries | Recent window:{" "}
+                    {driftRes.current_valid_count} entries
+                  </span>
                 </div>
-                <div>
-                  <dt>Window Coverage (Reference vs. Current)</dt>
-                  <dd className="mono">
-                    {driftRes.reference_valid_count} vs. {driftRes.current_valid_count} observations
-                  </dd>
-                </div>
-                <div>
-                  <dt>Recommended Operator Action</dt>
-                  <dd>{driftRes.recommended_action}</dd>
-                </div>
-              </dl>
+              </details>
             </div>
           )}
         </article>

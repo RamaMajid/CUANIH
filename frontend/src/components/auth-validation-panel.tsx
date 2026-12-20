@@ -4,6 +4,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { FormEvent, KeyboardEvent, useEffect, useState } from "react";
 
+import { PasswordField } from "@/components/ui/password-field";
+import { ScrambleText } from "@/components/ui/scramble-text";
 import {
   ApiResult,
   fetchCoreMe,
@@ -74,6 +76,7 @@ export function AuthValidationPanel() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "error" | "success"; text: string } | null>(null);
 
@@ -102,12 +105,23 @@ export function AuthValidationPanel() {
     applyTheme(next);
   };
 
+  function switchAuthMode(next: AuthMode) {
+    if (next === mode) {
+      return;
+    }
+    setMode(next);
+    setName("");
+    setEmail("");
+    setPassword("");
+    setShowPassword(false);
+    setFeedback(null);
+  }
+
   function handleTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
       event.preventDefault();
       const next: AuthMode = mode === "signin" ? "signup" : "signin";
-      setMode(next);
-      setFeedback(null);
+      switchAuthMode(next);
       document.getElementById(`tab-${next}`)?.focus();
     }
   }
@@ -321,7 +335,9 @@ export function AuthValidationPanel() {
         <div className="workspace-columns">
           <section className="card card-dense cascade-reveal reveal-1" aria-labelledby="auth-form-heading">
             <div className="card-header">
-              <h2 id="auth-form-heading">Account Access</h2>
+              <h2 id="auth-form-heading">
+                <ScrambleText text={mode === "signin" ? "Account Sign In" : "Create Account"} durationMs={380} />
+              </h2>
               <div
                 className="tablist"
                 role="tablist"
@@ -336,10 +352,7 @@ export function AuthValidationPanel() {
                   aria-selected={mode === "signin"}
                   aria-controls="auth-form-panel"
                   className={mode === "signin" ? "tab active" : "tab"}
-                  onClick={() => {
-                    setMode("signin");
-                    setFeedback(null);
-                  }}
+                  onClick={() => switchAuthMode("signin")}
                 >
                   Sign In
                 </button>
@@ -351,10 +364,7 @@ export function AuthValidationPanel() {
                   aria-selected={mode === "signup"}
                   aria-controls="auth-form-panel"
                   className={mode === "signup" ? "tab active" : "tab"}
-                  onClick={() => {
-                    setMode("signup");
-                    setFeedback(null);
-                  }}
+                  onClick={() => switchAuthMode("signup")}
                 >
                   Create Account
                 </button>
@@ -399,20 +409,17 @@ export function AuthValidationPanel() {
                 />
               </div>
 
-              <div className="field">
-                <label htmlFor="auth-password">Password</label>
-                <input
-                  id="auth-password"
-                  name="password"
-                  type="password"
-                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
-                  minLength={8}
-                  required
-                />
-              </div>
+              <PasswordField
+                id="auth-password"
+                name="password"
+                label="Password"
+                value={password}
+                onChange={setPassword}
+                visible={showPassword}
+                onToggleVisible={() => setShowPassword((prev) => !prev)}
+                autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                minLength={8}
+              />
 
               {feedback && (
                 <p
