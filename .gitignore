@@ -29,9 +29,11 @@ Thumbs.db
 *.tsbuildinfo
 
 # Local data / model artifacts
-data/
-artifacts/
-models/
+/data/
+/artifacts/
+/models/
+/ml-engine/artifacts/
+/ml-engine/models/
 *.db
 *.sqlite
 *.log
