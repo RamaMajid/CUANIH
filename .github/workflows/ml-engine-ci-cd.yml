@@ -1,0 +1,79 @@
+name: ML Engine CI/CD
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    paths:
+      - "ml-engine/**"
+      - ".github/workflows/ml-engine-ci-cd.yml"
+  pull_request:
+    branches:
+      - main
+      - develop
+    paths:
+      - "ml-engine/**"
+      - ".github/workflows/ml-engine-ci-cd.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Python Lint, Validate & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml-engine
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ml-engine/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install ruff pytest httpx
+
+      - name: Compile Python sources
+        run: python -m compileall -q app
+
+      - name: Run Ruff lint
+        run: ruff check app
+
+      - name: Validate FastAPI app and health endpoints
+        run: |
+          python - <<'PY'
+          from fastapi.testclient import TestClient
+          from app.main import app
+
+          client = TestClient(app)
+          for path in ("/health", "/ready"):
+              response = client.get(path)
+              assert response.status_code == 200, f"{path} returned {response.status_code}"
+              print(path, response.json())
+          PY
+
+      - name: Run unit tests (if present)
+        run: |
+          if [ -d tests ] || find . -maxdepth 3 \( -name "test_*.py" -o -name "*_test.py" \) | grep -q .; then
+            pytest -v
+          else
+            echo "No pytest test files found; skipping."
+          fi
+
+      # Deployment job is intentionally omitted until a deployment target and secrets are configured.
