@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/commerce"
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/dataeng"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/finance"
 	"github.com/RamaMajid/CUANIH/backend/internal/modules/identity"
 	"github.com/RamaMajid/CUANIH/backend/internal/platform/audit"
@@ -28,6 +29,7 @@ type ServerDeps struct {
 	Identity       identity.Repository
 	Commerce       commerce.Repository
 	Finance        finance.Repository
+	DataEng        dataeng.Repository
 	Auditor        audit.Writer
 	AllowedOrigins []string
 }
@@ -60,6 +62,7 @@ func NewHandler(deps ServerDeps) http.Handler {
 	requireTenantRead := tenancy.RequireTenantAccess(deps.Identity, deps.Auditor, logger, "tenant:read")
 	requireCommerceWrite := tenancy.RequireTenantAccess(deps.Identity, deps.Auditor, logger, "commerce:write")
 	requireFinanceWrite := tenancy.RequireTenantAccess(deps.Identity, deps.Auditor, logger, "finance:write")
+	requireAnalyticsRead := tenancy.RequireTenantAccess(deps.Identity, deps.Auditor, logger, "analytics:read")
 	requireTenantManage := tenancy.RequireTenantAccess(deps.Identity, deps.Auditor, logger, "tenant:manage")
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -141,6 +144,17 @@ func NewHandler(deps ServerDeps) http.Handler {
 		mux.Handle("POST /api/v1/tenants/{tenant_id}/finance/transactions", requireAuth(requireFinanceWrite(http.HandlerFunc(financeHandler.HandleCreateTransaction))))
 
 		mux.Handle("GET /api/v1/tenants/{tenant_id}/finance/cashflow-summary", requireAuth(requireTenantRead(http.HandlerFunc(financeHandler.HandleCashFlowSummary))))
+	}
+
+	if deps.DataEng != nil {
+		dataSvc := dataeng.NewService(deps.DataEng, deps.Auditor, logger)
+		dataHandler := dataeng.NewHandler(dataSvc, logger)
+
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/imports/csv", requireAuth(requireCommerceWrite(http.HandlerFunc(dataHandler.HandleImportCSV))))
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/imports", requireAuth(requireTenantRead(http.HandlerFunc(dataHandler.HandleListImports))))
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/imports/{import_id}/errors", requireAuth(requireTenantRead(http.HandlerFunc(dataHandler.HandleListImportErrors))))
+		mux.Handle("GET /api/v1/tenants/{tenant_id}/datasets", requireAuth(requireTenantRead(http.HandlerFunc(dataHandler.HandleListDatasets))))
+		mux.Handle("POST /api/v1/tenants/{tenant_id}/datasets", requireAuth(requireAnalyticsRead(http.HandlerFunc(dataHandler.HandleRegisterDataset))))
 	}
 
 	// Outer middleware order: RequestID -> Recovery -> Logging -> CORS -> Router.
