@@ -1,0 +1,5 @@
+DROP TABLE IF EXISTS audit_events;
+DROP TABLE IF EXISTS memberships;
+DROP TABLE IF EXISTS roles;
+DROP TABLE IF EXISTS tenants;
+

@@ -1,23 +1,97 @@
 package main
 
 import (
-	"log"
+	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/RamaMajid/CUANIH/backend/internal/modules/identity"
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/audit"
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/auth"
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/config"
+	"github.com/RamaMajid/CUANIH/backend/internal/platform/database"
 )
 
 func main() {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok","service":"cuanih-api"}`))
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
+	slog.SetDefault(logger)
+
+	if err := run(logger); err != nil {
+		logger.Error("cuanih api exited with error", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := database.NewPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	verifier, err := auth.NewJWKSVerifier(ctx, auth.JWKSVerifierConfig{
+		JWKSURL:         cfg.JWKSURL,
+		Issuer:          cfg.JWTIssuer,
+		Audience:        cfg.JWTAudience,
+		RefreshInterval: cfg.JWKSRefreshInterval,
+		HTTPClient:      &http.Client{Timeout: 5 * time.Second},
+	})
+	if err != nil {
+		return err
+	}
+
+	handler := NewHandler(ServerDeps{
+		Logger:   logger,
+		DB:       pool,
+		Verifier: verifier,
+		Identity: identity.NewPostgresRepository(pool),
+		Auditor:  audit.NewPostgresWriter(pool),
 	})
 
-	port := os.Getenv("BACKEND_PORT")
-	if port == "" {
-		port = "8080"
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
-	log.Printf("CUANIH API listening on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, mux))
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("cuanih api listening",
+			slog.String("port", cfg.Port),
+			slog.String("env", cfg.AppEnv),
+		)
+		if serveErr := srv.ListenAndServe(); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			errCh <- serveErr
+			return
+		}
+		errCh <- nil
+	}()
+
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		logger.Info("shutting down cuanih api")
+		return srv.Shutdown(shutdownCtx)
+	case serveErr := <-errCh:
+		return serveErr
+	}
 }
