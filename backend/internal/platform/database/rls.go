@@ -52,4 +52,3 @@ func WithTenantTx(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, f
 	}
 	return nil
 }
-

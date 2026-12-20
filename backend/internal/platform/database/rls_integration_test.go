@@ -127,4 +127,3 @@ func TestWithTenantTx_PostgreSQLRLSEnforcesIsolationWithoutWhereClause(t *testin
 		t.Fatalf("expected PostgreSQL RLS violation on cross-tenant INSERT, got %v", err)
 	}
 }
-

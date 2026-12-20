@@ -18,4 +18,3 @@ func TestWithTenantTx_RejectsNilTenantID(t *testing.T) {
 		t.Fatalf("expected ErrInvalidTenantScope, got %v", err)
 	}
 }
-

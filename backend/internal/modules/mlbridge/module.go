@@ -202,4 +202,3 @@ func (h *Handler) recordAudit(ctx context.Context, tc tenancy.TenantContext, act
 		)
 	}
 }
-
