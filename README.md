@@ -91,14 +91,14 @@ CUANIH/
 │   ├── internal/modules/    # Domain modules (identity, commerce, finance, dataeng, decisions, analyst, mlbridge)
 │   ├── internal/platform/   # Shared platform (auth, tenancy, database/RLS, audit, config, httpx)
 │   └── migrations/          # Versioned SQL migrations (000001–000008)
-├── frontend/                # Next.js 14 TypeScript web application
+├── frontend/                # Next.js 16 TypeScript web application
 │   ├── public/brand/        # Concept A SVG logos and icon marks (light & dark)
 │   └── src/                 # App Router pages, Better Auth routes, Warm Glass Bento UI
 ├── ml-engine/               # Python FastAPI ML, optimization & AI analyst service
 │   ├── app/                 # Models, pipelines, ModelOps governance & analyst engine
 │   └── tests/               # Pytest test suite
 ├── infra/                   # Observability configuration & local deployment guide
-├── scripts/                 # Idempotent migration runner & PostgreSQL backup/restore scripts
+├── scripts/                 # Idempotent migration runner, safe demo seeder & backup/restore scripts
 ├── docker-compose.yml       # Local orchestration with profiles (data, core, ai, observability)
 └── .env.example             # Local environment variable template (placeholders only)
 ```
@@ -177,6 +177,48 @@ npm run dev
 - **Auth & JWKS Diagnostics:** `http://localhost:3000/auth-check`
 - **Go Core API Health & Metrics:** `http://localhost:8080/health` and `http://localhost:8080/metrics`
 - **Python ML Engine Health:** `http://localhost:8001/health`
+
+---
+
+## Demo Accounts & Safe Demo Seed
+
+To explore every CUANIH feature immediately—including multi-tenant switching, RBAC boundaries, 28-day sales and cash-flow charts, anomaly screening, forecasts, ModelOps rollback, scenario approvals, AI Analyst citations, and verified tenant backup/restore—run the non-destructive demo seeder after applying database migrations and Better Auth tables:
+
+```bash
+# Run from the repository root (requires frontend dependencies installed)
+npm --prefix frontend run seed:demo
+```
+
+**Built-in safety guarantees:**
+- **Non-destructive & idempotent:** Uses fixed deterministic IDs and `ON CONFLICT DO NOTHING`. Running it multiple times will never duplicate demo rows or modify existing user/business records.
+- **Explicit `DEMO` provenance:** Operational transactions, imports, and datasets are tagged with `source_type='demo'` / `data_origin='demo'` and written inside PostgreSQL RLS transactions.
+- **Production safety guard:** Automatically refuses to run when `APP_ENV=production` or `NODE_ENV=production` unless you explicitly opt in for an intentional cloud demo deployment (`ALLOW_DEMO_SEED=true node scripts/seed-demo.mjs`).
+
+### Ready-to-Use Demo Accounts
+
+All seeded demo accounts share the same demo password (overridable via `DEMO_SEED_PASSWORD` before seeding): **`DemoCuanih!2026`**
+
+> **Security notice:** These credentials are for local testing and disposable demo/portfolio deployments only. Never enable demo accounts in a live production business environment.
+
+| Account | Email | Scope | Assigned Workspaces & Roles | Best For Trying |
+| :--- | :--- | :--- | :--- | :--- |
+| **Raka Pratama** | `owner.multi@demo.cuanih.id` | **Multi-tenant (3)** | `owner` @ **Warung Kopi Nusantara (Demo)**<br>`owner` @ **Toko Batik & Kerajinan Jogja (Demo)**<br>`analyst` @ **Bengkel & Jasa Servis Kilat (Demo)** | Workspace switcher in the profile menu, mixed role permissions per business, Team & Role Access, Backup & Recovery, Scenario approval, ModelOps rollback |
+| **Siti Rahma** | `owner.coffee@demo.cuanih.id` | **Single-tenant (1)** | `owner` @ **Warung Kopi Nusantara (Demo)** | Complete retail/F&B owner workflow with inventory enabled, 28 days of sales/cash flow, CSV row-error inspection, ML Insights, Scenarios, AI Analyst |
+| **Budi Santoso** | `staff.coffee@demo.cuanih.id` | **Single-tenant (1)** | `staff` @ **Warung Kopi Nusantara (Demo)** | Operational staff RBAC (`commerce:write`, `finance:write`)—can record sales/expenses and edit items, while owner-only menus (Team, Backup, Approvals, Rollback) remain restricted |
+| **Dewi Lestari** | `analyst.multi@demo.cuanih.id` | **Multi-tenant (2)** | `analyst` @ **Warung Kopi Nusantara (Demo)**<br>`analyst` @ **Bengkel & Jasa Servis Kilat (Demo)** | Read-only financial/commerce views (`analytics:read`), cross-business ML forecasting, and creating what-if scenarios without write access to cash ledgers |
+| **Andi Wijaya** | `owner.service@demo.cuanih.id` | **Single-tenant (1)** | `owner` @ **Bengkel & Jasa Servis Kilat (Demo)** | Service-only UMKM workflow (physical inventory capability disabled by default; toggleable in Commerce -> Inventory & Capabilities) |
+| **Maya Putri** | `newuser@demo.cuanih.id` | **0 businesses** | None (fresh user) | First-time **"Create Your First Business Workspace"** onboarding flow, or testing **Team & Role Access** by inviting this email from an Owner account |
+
+### Quick Feature Walkthrough Using the Demo Data
+
+1. **Sign in as `owner.multi@demo.cuanih.id`** (`DemoCuanih!2026`) at `http://localhost:3000`.
+2. **Overview:** Inspect the reconciled KPI cards, live SVG cash-flow trend chart, and plain-language metric definitions.
+3. **Switch Workspaces:** Open the top-right profile/settings menu and switch between **Warung Kopi Nusantara** (`owner`), **Toko Batik & Kerajinan Jogja** (`owner`), and **Bengkel & Jasa Servis Kilat** (`analyst`) to observe full tenant isolation and dynamic role permissions.
+4. **Commerce & Finance:** Search/filter/paginate the catalog and ledger, click **Edit** or **Archive/Restore** on products/customers/suppliers/accounts, test immutable **Reverse** on a transaction, and click **Export CSV**.
+5. **Imports:** Inspect the pre-seeded `completed_with_errors` import's row-level error report and verified datasets, or upload a new `.csv` file.
+6. **ML Insights & ModelOps:** Click **Run Intelligence Suite** (with ML Engine running on `:8001`) to generate 7-day demand forecasts, low-stock alerts (Gayo Arabika beans), 14-day cash-flow forecasts, outlier anomaly review (the IDR 4.85M espresso repair expense), drift checks, and inspect/roll back the seeded `v1.1.0` -> `v1.0.0` ModelOps registry.
+7. **Scenarios & AI Analyst:** Approve or reject the pending Ramadan Restock scenario, review why the bulk-purchase stress test is marked infeasible, and ask follow-up questions in **AI Analyst**.
+8. **Team & Backup (Owner-Only):** Open **Team & Role Access** to invite `newuser@demo.cuanih.id`, and open **Backup & Recovery** to download a SHA-256 verified JSON snapshot and run a dry-run restore preview.
 
 ### Backup & Restore (PostgreSQL)
 
